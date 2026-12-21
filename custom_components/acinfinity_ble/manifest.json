@@ -1,0 +1,19 @@
+{
+  "domain": "acinfinity_ble",
+  "name": "AC Infinity BLE",
+  "bluetooth": [
+    {
+      "manufacturer_id": 2306,
+      "connectable": true
+    }
+  ],
+  "codeowners": ["@Neele420"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/Neele420/ha-acinfinity-ble",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Neele420/ha-acinfinity-ble/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

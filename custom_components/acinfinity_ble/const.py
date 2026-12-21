@@ -1,0 +1,14 @@
+"""Constants for AC Infinity BLE."""
+
+DOMAIN = "acinfinity_ble"
+MANUFACTURER = "AC Infinity"
+
+SERVICE_READ_PORT = "read_port"
+EVENT_RESPONSE = f"{DOMAIN}_response"
+
+ATTR_CONFIG_ENTRY = "config_entry"
+ATTR_PORT = "port"
+ATTR_IDS = "ids"
+
+CONNECT_TIMEOUT = 30
+RESPONSE_TIMEOUT = 10

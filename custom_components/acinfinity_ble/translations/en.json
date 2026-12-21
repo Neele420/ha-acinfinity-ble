@@ -1,0 +1,63 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose a discovered AC Infinity controller.",
+        "data": {
+          "address": "Device"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "Set up {name}? This version only reads data and never changes controller settings."
+      }
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "no_devices_found": "No AC Infinity controllers found via Bluetooth",
+      "not_supported": "Unsupported device"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperature (BLE)"
+      },
+      "humidity": {
+        "name": "Humidity (BLE)"
+      },
+      "raw": {
+        "name": "Advertisement raw data"
+      },
+      "flags": {
+        "name": "Advertisement flags"
+      },
+      "protocol_version": {
+        "name": "Protocol version"
+      },
+      "port_count": {
+        "name": "Port count"
+      }
+    }
+  },
+  "services": {
+    "read_port": {
+      "name": "Read port",
+      "description": "Connects to the controller, sends one READ request and returns the decoded answer. Never writes settings.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "The AC Infinity BLE controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port number, 0 = controller itself."
+        },
+        "ids": {
+          "name": "Parameter ids",
+          "description": "Parameter ids to read, default 16, 32, 4 (port mode data)."
+        }
+      }
+    }
+  }
+}

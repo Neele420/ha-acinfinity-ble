@@ -2,8 +2,25 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: early research, no integration code yet.**
-> The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes. Parts of them are confirmed on a real device. Nothing has been written to a controller yet.
+> **Status: v0.1, read-only.**
+> Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
+> This version contains no write commands, so it cannot change controller settings.
+> The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
+
+## Installation
+
+1. In Home Assistant, open **Settings → Marketplace**, open the three-dot menu, choose **Custom repositories** and add `https://github.com/Neele420/ha-acinfinity-ble` as an **Integration**.
+2. Install **AC Infinity BLE** and restart Home Assistant.
+3. The controller must be in **Bluetooth mode**. Pairing mode on the controller switches it from WiFi to BLE, and it then stops using the AC Infinity cloud.
+4. A Bluetooth adapter or an **active** ESPHome Bluetooth proxy within range finds the controller automatically. Confirm the discovery.
+
+## What v0.1 provides
+
+| Entity / action | Source |
+|---|---|
+| Temperature (BLE), Humidity (BLE) | advertisement bytes 14–17 (**unverified** decoding) |
+| Advertisement raw data, flags, protocol version, port count | advertisement (diagnostic) |
+| `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
 
 ## Goals
 

@@ -1,0 +1,198 @@
+"""AC Infinity BLE protocol helpers.
+
+Pure Python, no Home Assistant imports, so it can be unit tested on its own.
+See docs/PROTOCOL.de.md for the background of every constant used here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MANUFACTURER_ID = 2306  # 0x0902
+
+SERVICE_UUID = "70d51000-2c7f-4e75-ae8a-d758951ce4e0"
+WRITE_UUID = "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
+NOTIFY_UUID = "70d51002-2c7f-4e75-ae8a-d758951ce4e0"
+
+FRAME_MAGIC = b"\xa5\x00"
+HEADER_LEN = 8  # magic(2) + payload length(2) + sequence(2) + header crc(2)
+FRAME_OVERHEAD = 12  # header(8) + reserved(1) + command(1) + body crc(2)
+
+CMD_READ = 0x01
+# Write (0x03) and system (0x08) commands exist, but this version
+# deliberately never builds them.
+
+PARAM_END = 0xFF
+
+# Parameter ids read by the app's getModelDataH(): active mode, unknown, unknown.
+DEFAULT_READ_IDS: tuple[int, ...] = (0x10, 0x20, 0x04)
+
+DEVICE_TYPES: dict[int, str] = {
+    11: "Controller 69 Pro (CTR69P)",
+    18: "Controller 69 Pro+ (CTR69Q)",
+    20: "Controller AI+ (CTR89Q)",
+    21: "Controller Outlet AI (AC-ADA4)",
+    22: "Controller Outlet AI+ (AC-ADA8)",
+}
+
+PORT_MODES: dict[int, str] = {
+    1: "off",
+    2: "on",
+    3: "auto",
+    4: "timer_to_on",
+    5: "timer_to_off",
+    6: "cycle",
+    7: "schedule",
+    8: "vpd",
+    9: "co2",
+    10: "co2_fan",
+    11: "moisture",
+    12: "water_temp",
+    13: "ph",
+    14: "ec_tds",
+    15: "water_detect",
+    18: "ai",
+    19: "ai",
+    20: "ai",
+    21: "ai_vpd",
+}
+
+
+def crc16(data: bytes) -> bytes:
+    """CRC-16/CCITT-FALSE (init 0xFFFF, poly 0x1021), big endian, as in the app."""
+    crc = 0xFFFF
+    for byte in data:
+        crc = (((crc << 8) | (crc >> 8)) & 0xFFFF) ^ byte
+        crc ^= (crc & 0xFF) >> 4
+        crc ^= (crc << 12) & 0xFFFF
+        crc ^= ((crc & 0xFF) << 5) & 0xFFFF
+    return bytes(((crc >> 8) & 0xFF, crc & 0xFF))
+
+
+def build_frame(command: int, payload: bytes, sequence: int) -> bytes:
+    """Wrap a payload into a frame (BaseProtocol.a() in the app)."""
+    header = FRAME_MAGIC + len(payload).to_bytes(2, "big") + (sequence & 0xFFFF).to_bytes(2, "big")
+    header += crc16(header)
+    body = bytes((0x00, command & 0xFF)) + payload
+    return header + body + crc16(body)
+
+
+def build_read_request(port: int, ids: tuple[int, ...] | list[int], sequence: int) -> bytes:
+    """Build a read request (command 0x01) for the given parameter ids and port."""
+    if not 0 <= port <= 0xFE:
+        raise ValueError(f"invalid port {port}")
+    if not ids or any(not 0 <= i <= 0xFE for i in ids):
+        raise ValueError(f"invalid parameter ids {ids}")
+    payload = bytes(ids) + bytes((PARAM_END, port))
+    return build_frame(CMD_READ, payload, sequence)
+
+
+def expected_frame_length(buffer: bytes) -> int | None:
+    """Total frame length once the header is complete, else None."""
+    if len(buffer) < HEADER_LEN:
+        return None
+    return int.from_bytes(buffer[2:4], "big") + FRAME_OVERHEAD
+
+
+@dataclass
+class Frame:
+    """A received frame."""
+
+    sequence: int
+    command: int
+    payload: bytes
+    header_crc_ok: bool
+    body_crc_ok: bool
+    raw: bytes = field(repr=False)
+
+
+def parse_frame(raw: bytes) -> Frame:
+    """Parse a complete frame, checking both checksums."""
+    if raw[:2] != FRAME_MAGIC:
+        raise ValueError("frame does not start with A5 00")
+    total = expected_frame_length(raw)
+    if total is None or len(raw) < total:
+        raise ValueError("incomplete frame")
+    raw = raw[:total]
+    payload_len = total - FRAME_OVERHEAD
+    return Frame(
+        sequence=int.from_bytes(raw[4:6], "big"),
+        command=raw[9],
+        payload=raw[10 : 10 + payload_len],
+        header_crc_ok=crc16(raw[0:6]) == raw[6:8],
+        body_crc_ok=crc16(raw[8 : 10 + payload_len]) == raw[10 + payload_len : 12 + payload_len],
+        raw=raw,
+    )
+
+
+def parse_tlv(payload: bytes) -> list[dict]:
+    """Split a response payload into <id><len hi><len lo><data> blocks.
+
+    Stops at the trailing FF <port> marker or at anything that does not fit.
+    """
+    blocks: list[dict] = []
+    i = 0
+    while i + 3 <= len(payload):
+        param_id = payload[i]
+        if param_id == PARAM_END:
+            break
+        length = int.from_bytes(payload[i + 1 : i + 3], "big")
+        data = payload[i + 3 : i + 3 + length]
+        if len(data) != length:
+            blocks.append({"id": param_id, "length": length, "data": data.hex(" "), "truncated": True})
+            break
+        block: dict = {"id": param_id, "length": length, "data": data.hex(" ")}
+        if param_id == 0x10 and length >= 1:
+            block["mode"] = PORT_MODES.get(data[0], f"unknown_{data[0]}")
+        if param_id == 0x12 and length >= 1:
+            # The app writes and reads the nibbles in opposite order; show both.
+            block["on_byte_high_nibble"] = data[0] >> 4
+            block["on_byte_low_nibble"] = data[0] & 0x0F
+        blocks.append(block)
+        i += 3 + length
+    return blocks
+
+
+@dataclass
+class Advertisement:
+    """Decoded manufacturer data of an AC Infinity advertisement."""
+
+    mac: str
+    type_name: str
+    protocol_version: int
+    device_type: int
+    flags: int
+    temperature: float | None
+    humidity: float | None
+    port_count: int
+    raw: bytes
+
+
+def parse_advertisement(data: bytes) -> Advertisement | None:
+    """Decode the 27 byte manufacturer data (id 2306).
+
+    Bytes 14-17 are believed to be temperature and humidity in hundredths,
+    which is not verified against a reference yet.
+    """
+    if len(data) != 27:
+        return None
+    raw_type = data[12]
+    device_type = 10000 + raw_type % 100 if raw_type >= 100 else raw_type
+    temperature = int.from_bytes(data[14:16], "big", signed=True) / 100
+    humidity = int.from_bytes(data[16:18], "big") / 100
+    return Advertisement(
+        mac=":".join(f"{b:02X}" for b in data[0:6]),
+        type_name=data[6:11].decode("ascii", errors="replace"),
+        protocol_version=data[11],
+        device_type=device_type,
+        flags=data[13],
+        temperature=temperature if -40 <= temperature <= 100 else None,
+        humidity=humidity if 0 <= humidity <= 100 else None,
+        port_count=data[23],
+        raw=bytes(data),
+    )
+
+
+def device_type_name(device_type: int) -> str:
+    """Human readable model name."""
+    return DEVICE_TYPES.get(device_type, f"UIS device type {device_type}")

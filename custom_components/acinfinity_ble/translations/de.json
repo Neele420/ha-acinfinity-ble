@@ -1,0 +1,63 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Wähle einen gefundenen AC Infinity Controller.",
+        "data": {
+          "address": "Gerät"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "{name} einrichten? Diese Version liest nur Daten und ändert nie Einstellungen am Controller."
+      }
+    },
+    "abort": {
+      "already_configured": "Gerät ist bereits eingerichtet",
+      "no_devices_found": "Keine AC Infinity Controller per Bluetooth gefunden",
+      "not_supported": "Gerät wird nicht unterstützt"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperatur (BLE)"
+      },
+      "humidity": {
+        "name": "Luftfeuchtigkeit (BLE)"
+      },
+      "raw": {
+        "name": "Werbedaten roh"
+      },
+      "flags": {
+        "name": "Werbedaten Flags"
+      },
+      "protocol_version": {
+        "name": "Protokollversion"
+      },
+      "port_count": {
+        "name": "Anzahl Ports"
+      }
+    }
+  },
+  "services": {
+    "read_port": {
+      "name": "Port auslesen",
+      "description": "Verbindet sich mit dem Controller, sendet eine Leseanfrage und gibt die Antwort zurück. Schreibt nie Einstellungen.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "Der AC Infinity BLE Controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Portnummer, 0 = Controller selbst."
+        },
+        "ids": {
+          "name": "Parameter-IDs",
+          "description": "Zu lesende Parameter-IDs, Standard 16, 32, 4 (Modus-Daten des Ports)."
+        }
+      }
+    }
+  }
+}
