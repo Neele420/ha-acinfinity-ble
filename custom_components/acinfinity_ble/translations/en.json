@@ -195,6 +195,24 @@
           "description": "New speed, 0-10."
         }
       }
+    },
+    "set_port_mode": {
+      "name": "Set port mode",
+      "description": "Switches a port to Off, On or Schedule. The stored settings of each mode (speed, schedule times) are not changed. Reads the mode first and verifies the change afterwards.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "The AC Infinity BLE controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port (1-16)."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Off, On or Schedule."
+        }
+      }
     }
   },
   "options": {
@@ -214,6 +232,15 @@
           "fan": "Exhaust fan speed (number entity)",
           "dehumidifier": "Dehumidifier (switch)"
         }
+      }
+    }
+  },
+  "selector": {
+    "port_mode": {
+      "options": {
+        "off": "Off",
+        "on": "On",
+        "schedule": "Schedule"
       }
     }
   }

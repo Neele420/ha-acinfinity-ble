@@ -16,3 +16,6 @@ RECONNECT_DELAY = 30
 STATUS_STALE_AFTER = 90
 SERVICE_SET_FAN_SPEED = "set_fan_speed"
 ATTR_SPEED = "speed"
+
+SERVICE_SET_PORT_MODE = "set_port_mode"
+ATTR_MODE = "mode"

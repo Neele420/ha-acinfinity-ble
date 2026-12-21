@@ -36,9 +36,11 @@ from .const import (
     EVENT_RESPONSE,
     SERVICE_READ_PORT,
     SERVICE_SET_FAN_SPEED,
+    SERVICE_SET_PORT_MODE,
+    ATTR_MODE,
     ATTR_SPEED,
 )
-from .protocol import DEFAULT_READ_IDS, Advertisement, MANUFACTURER_ID, parse_advertisement
+from .protocol import WRITABLE_MODES, DEFAULT_READ_IDS, Advertisement, MANUFACTURER_ID, parse_advertisement
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,6 +71,14 @@ READ_PORT_SCHEMA = vol.Schema(
 
 
 
+
+SET_PORT_MODE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required(ATTR_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=16)),
+        vol.Required(ATTR_MODE): vol.In(list(WRITABLE_MODES)),
+    }
+)
 
 SET_FAN_SPEED_SCHEMA = vol.Schema(
     {
@@ -110,6 +120,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_SET_FAN_SPEED,
         _set_fan_speed,
         schema=SET_FAN_SPEED_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    async def _set_port_mode(call: ServiceCall) -> ServiceResponse:
+        data = _get_data(hass, call.data[ATTR_CONFIG_ENTRY])
+        if not isinstance(data, ACInfinityData):
+            raise ServiceValidationError("This config entry is a regulation, not a controller")
+        try:
+            result = await data.connection.async_set_port_mode(call.data[ATTR_PORT], WRITABLE_MODES[call.data[ATTR_MODE]])
+        except Exception as err:  # noqa: BLE001 - report any BLE failure to the caller
+            _LOGGER.warning("set_port_mode failed: %s", err)
+            raise HomeAssistantError(f"set_port_mode failed: {err}") from err
+        hass.bus.async_fire(EVENT_RESPONSE, result)
+        if not result["success"]:
+            raise HomeAssistantError(f"set_port_mode did not take effect: {result}")
+        return result
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_PORT_MODE,
+        _set_port_mode,
+        schema=SET_PORT_MODE_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 

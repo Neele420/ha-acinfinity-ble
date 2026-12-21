@@ -195,6 +195,24 @@
           "description": "Neue Stufe, 0–10."
         }
       }
+    },
+    "set_port_mode": {
+      "name": "Port-Modus setzen",
+      "description": "Schaltet einen Port auf Aus, An oder Zeitplan. Die gespeicherten Einstellungen der Modi (Stufe, Zeitplan) bleiben unverändert. Liest den Modus vorher und prüft die Änderung danach.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "Der AC Infinity BLE Controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port (1-16)."
+        },
+        "mode": {
+          "name": "Modus",
+          "description": "Aus, An oder Zeitplan."
+        }
+      }
     }
   },
   "options": {
@@ -214,6 +232,15 @@
           "fan": "Abluft-Stufe (Zahl-Entität)",
           "dehumidifier": "Entfeuchter (Schalter)"
         }
+      }
+    }
+  },
+  "selector": {
+    "port_mode": {
+      "options": {
+        "off": "Aus",
+        "on": "An",
+        "schedule": "Zeitplan"
       }
     }
   }

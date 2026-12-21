@@ -25,8 +25,11 @@ from .const import RECONNECT_DELAY, RESPONSE_TIMEOUT
 from .protocol import (
     FRAME_START,
     NOTIFY_UUID,
+    PARAM_MODE,
     PARAM_ON,
+    PORT_MODES,
     WRITE_UUID,
+    build_mode_write,
     build_on_speed_write,
     build_read_request,
     expected_frame_length,
@@ -306,4 +309,49 @@ class ACInfinityConnection:
             }
             result["success"] = result["speed_after"] == speed
             _LOGGER.info("set_fan_speed result: %s", result)
+            return result
+
+    async def async_set_port_mode(self, port: int, mode: int) -> dict[str, Any]:
+        """Switch the active mode of `port` to Off, On or Schedule.
+
+        Reads the mode first, writes it and reads it again to verify. The
+        settings of each mode (speed, schedule times) are not written.
+        """
+        async with self._lock:
+            temporary = not self.connected
+            client = await self._ensure_connected()
+            try:
+                before = await self._read_locked(client, port, [PARAM_MODE])
+                if "error" in before or not (before["header_crc_ok"] and before["body_crc_ok"]):
+                    raise RuntimeError(f"could not read the current mode of port {port}: {before}")
+                current = find_block(before["blocks"], PARAM_MODE)
+                if current is None or len(current) != 1:
+                    raise RuntimeError(f"port {port} returned no mode block: {before['blocks']}")
+
+                sequence = self._next_sequence()
+                request = build_mode_write(port, mode, sequence)
+                raw, notifications = await self._transact(client, request)
+                if raw is None:
+                    write: dict[str, Any] = {"error": "no response to write", "notifications": notifications}
+                else:
+                    write = self._decode(raw, sequence)
+                    write["accepted"] = write_result_ok(bytes.fromhex(write["payload"]))
+                write["request"] = request.hex(" ")
+
+                after = await self._read_locked(client, port, [PARAM_MODE])
+                after_byte = find_block(after.get("blocks", []), PARAM_MODE)
+            finally:
+                if temporary and not self._keep_connected:
+                    await self._disconnect()
+
+            result = {
+                "address": self._address,
+                "port": port,
+                "mode_requested": PORT_MODES.get(mode, mode),
+                "mode_before": PORT_MODES.get(current[0], current[0]),
+                "write": write,
+                "mode_after": PORT_MODES.get(after_byte[0], after_byte[0]) if after_byte else None,
+            }
+            result["success"] = bool(after_byte) and after_byte[0] == mode
+            _LOGGER.info("set_port_mode result: %s", result)
             return result

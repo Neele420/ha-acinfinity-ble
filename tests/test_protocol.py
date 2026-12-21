@@ -113,3 +113,25 @@ if __name__ == "__main__":
         t()
         print("ok", t.__name__)
     print(f"{len(tests)} tests passed")
+
+
+def test_mode_write_frame():
+    from custom_components.acinfinity_ble import protocol as pr
+
+    frame = pr.build_mode_write(1, pr.WRITABLE_MODES["schedule"], 7)
+    parsed = pr.parse_frame(frame)
+    assert parsed.command == pr.CMD_WRITE
+    assert parsed.payload == bytes((0x10, 0x01, 0x07, 0xFF, 0x01))
+    assert parsed.header_crc_ok and parsed.body_crc_ok
+
+
+def test_mode_write_refuses_other_modes():
+    import pytest
+
+    from custom_components.acinfinity_ble import protocol as pr
+
+    for mode in (0, 3, 4, 5, 6, 8, 18):
+        with pytest.raises(ValueError):
+            pr.build_mode_write(1, mode, 1)
+    with pytest.raises(ValueError):
+        pr.build_mode_write(0, 7, 1)

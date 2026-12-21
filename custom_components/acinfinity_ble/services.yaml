@@ -40,3 +40,29 @@ set_fan_speed:
           min: 0
           max: 10
           mode: slider
+
+set_port_mode:
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: acinfinity_ble
+    port:
+      required: true
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    mode:
+      required: true
+      default: schedule
+      selector:
+        select:
+          translation_key: port_mode
+          options:
+            - "off"
+            - "on"
+            - schedule

@@ -21,7 +21,8 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 | Temperature (BLE), Humidity (BLE) | advertisement bytes 14–17 (**unverified** decoding) |
 | Advertisement raw data, flags, protocol version, port count | advertisement (diagnostic) |
 | **Port N speed** (number, slider 0–10) | one per port, **disabled by default**: enable the ports that drive a fan, and rename them in Home Assistant (the controller does not store the port names set in the app). Read every minute while *Keep connected* is on, written via `set_fan_speed` logic |
-| `acinfinity_ble.set_fan_speed` | **the only write**: reads the On byte of a port, changes only the speed (0–10), writes it back and reads it again to verify. Fails with an error if the read-back does not match |
+| `acinfinity_ble.set_fan_speed` | one of two writes: reads the On byte of a port, changes only the speed (0–10), writes it back and reads it again to verify. Fails with an error if the read-back does not match |
+| `acinfinity_ble.set_port_mode` | the second write: switches a port to **Off, On or Schedule** only. The stored settings of every mode (speed, schedule times) are not written. Reads the mode before and after and fails if it did not change |
 | `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
 | **Keep connected** switch | keeps the GATT connection open (default on). Switch it off if the AC Infinity app needs to connect via Bluetooth |
 | Controller / probe temperature, humidity, VPD | status packets pushed about once a second while connected |

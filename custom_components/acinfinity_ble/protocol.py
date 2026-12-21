@@ -22,10 +22,12 @@ FRAME_OVERHEAD = 12  # header(8) + reserved(1) + command(1) + body crc(2)
 CMD_READ = 0x01
 CMD_WRITE = 0x03
 # System commands (0x08: factory reset, etc.) are never built.
-# The only write this module can build is the "On" speed block (0x12),
-# see build_on_speed_write(). Mode, schedule, WiFi, reset and OTA writes
-# are deliberately not implemented.
+# This module builds only two writes: the "On" speed block (0x12), see
+# build_on_speed_write(), and the active mode (0x10) limited to Off, On and
+# Schedule, see build_mode_write(). Schedule contents, WiFi, reset and OTA
+# writes are deliberately not implemented.
 
+PARAM_MODE = 0x10
 PARAM_ON = 0x12
 MAX_SPEED = 10
 
@@ -282,6 +284,21 @@ def build_on_speed_write(port: int, current_on_byte: int, speed: int, sequence: 
         raise ValueError(f"invalid on byte {current_on_byte}")
     new_byte = (current_on_byte & 0x0F) | (speed << 4)
     payload = bytes((PARAM_ON, 0x01, new_byte, PARAM_END, port))
+    return build_frame(CMD_WRITE, payload, sequence)
+
+
+# Modes that may be written. Their settings (on speed, schedule times) are
+# stored on the controller and are not touched by switching the mode.
+WRITABLE_MODES: dict[str, int] = {"off": 1, "on": 2, "schedule": 7}
+
+
+def build_mode_write(port: int, mode: int, sequence: int) -> bytes:
+    """Frame that switches the active mode of `port` (Off, On or Schedule only)."""
+    if not 1 <= port <= 16:
+        raise ValueError(f"invalid port {port}")
+    if mode not in WRITABLE_MODES.values():
+        raise ValueError(f"mode {mode} may not be written")
+    payload = bytes((PARAM_MODE, 0x01, mode, PARAM_END, port))
     return build_frame(CMD_WRITE, payload, sequence)
 
 
