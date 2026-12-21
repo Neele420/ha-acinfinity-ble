@@ -4,3 +4,5 @@ __pycache__/
 *.apk
 *.log
 btsnoop*
+.pytest_cache/
+.ruff_cache/
