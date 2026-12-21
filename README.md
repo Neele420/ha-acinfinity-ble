@@ -2,7 +2,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.2.3. One kind of write: the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
+> **Status: v0.3.0. Adds a climate regulation. The only controller write is still the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -25,7 +25,7 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 | `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
 | **Keep connected** switch | keeps the GATT connection open (default on). Switch it off if the AC Infinity app needs to connect via Bluetooth |
 | Controller / probe temperature, humidity, VPD | status packets pushed about once a second while connected |
-| Sensor 11, Sensor 12, status raw data | status packets, not identified yet (diagnostic) |
+| CO2, light level, status raw data | status packets of an attached CO2/light sensor; raw data is diagnostic |
 
 ## Goals
 
@@ -39,6 +39,26 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 - GATT service `70D51000-2C7F-4E75-AE8A-D758951CE4E0`, write `…1001`, notify `…1002`. This is the same service family as the Controller 67/69 Pro.
 - Frames start with `A5 00` and carry two CRC-16/CCITT-FALSE checksums.
 - **Never write** to the `0xFFFF` (WiFi provisioning) or `0x8018` (firmware OTA) services.
+
+## Climate regulation (v0.3)
+
+Add it via **Settings → Devices & services → Add integration → AC Infinity BLE → Climate regulation**, once per controlled space. It works with any Home Assistant entities: inside temperature/humidity (plus an optional fallback), outside air temperature/humidity, optional CO2 inside/outside, an optional light entity (on/off or brightness), the exhaust speed (any `number` entity, e.g. *Port N speed*) and an optional dehumidifier `switch`.
+
+| Entity | Purpose |
+|---|---|
+| **Climate regulation** switch | off by default. While off, *Regulation reason* shows a preview of what it would do |
+| **Phase** | Seedling, Cutting, Vegetative, Early flower, Main flower, Ripening. Selecting one loads its default limits |
+| Target VPD, maximum humidity, maximum temperature, minimum temperature day/night | limits, editable per space |
+| Exhaust minimum / maximum, CO2 minimum, leaf temperature offset | editable per space |
+| Leaf VPD, Regulation reason | current leaf VPD and a plain-text reason (details in the attributes) |
+
+How it decides, once a minute:
+
+- The exhaust only rises above its minimum for a reason: **CO2 below the minimum** (only while the light is on), **too warm**, **too humid**, or **too dry while the outside air holds more water**. It only counts a reason if the outside air actually helps: cooler, drier in absolute humidity (g/m³), or richer in CO2.
+- **Too cold** or **too dry** pulls the exhaust back towards the minimum. Only too hot, or humidity above the maximum while the outside air is drier, overrides that.
+- The exhaust moves one step at a time, at most every 2 minutes, with a hold band around each limit.
+- The dehumidifier runs while it is too humid, with hysteresis and at least 5 minutes between switches. If the outside air is not drier, the exhaust stays low so it does not pull in moist air.
+- Missing inside values: nothing is changed.
 
 ## License
 

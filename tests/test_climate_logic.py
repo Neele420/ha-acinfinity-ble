@@ -1,0 +1,141 @@
+"""Tests for climate_logic (no Home Assistant needed)."""
+
+import importlib.util
+import pathlib
+import sys
+
+_path = pathlib.Path(__file__).parents[1] / "custom_components" / "acinfinity_ble" / "climate_logic.py"
+_spec = importlib.util.spec_from_file_location("climate_logic", _path)
+c = importlib.util.module_from_spec(_spec)
+sys.modules["climate_logic"] = c
+_spec.loader.exec_module(c)
+
+
+def settings(**kw):
+    base = dict(c.PHASES["vegetative"], fan_min=0, fan_max=8, co2_min=600, leaf_offset=1.5)
+    base.update(kw)
+    return c.Settings(**base)
+
+
+def readings(**kw):
+    base = dict(inside_temp=25.0, inside_rh=60.0, outside_temp=20.0, outside_rh=60.0,
+                inside_co2=800.0, outside_co2=1400.0, light_on=True, fan_speed=3, dehumidifier_on=False)
+    base.update(kw)
+    return c.Readings(**base)
+
+
+def test_physics():
+    assert abs(c.saturation_vapour_pressure(25) - 3.168) < 0.01
+    assert abs(c.absolute_humidity(20, 100) - 17.3) < 0.2
+    assert abs(c.leaf_vpd(25, 60, 0) - 1.27) < 0.01
+
+
+def test_missing_inside_values():
+    d = c.decide(readings(inside_temp=None), settings())
+    assert d.fan_speed is None and d.dehumidifier_on is None
+
+
+def test_too_hot_raises_fan_one_step():
+    d = c.decide(readings(inside_temp=29.5, inside_rh=50), settings())
+    assert d.fan_speed == 4, d
+
+
+def test_too_hot_but_outside_warmer_does_nothing_for_heat():
+    d = c.decide(readings(inside_temp=29.5, inside_rh=50, outside_temp=31, outside_rh=30, inside_co2=900), settings())
+    assert d.fan_speed in (None, 2), d  # no reason to raise
+
+
+def test_no_reason_goes_to_min():
+    # VPD ~1.0 at 26 degC / 61 % with offset 1.5, CO2 fine
+    d = c.decide(readings(inside_temp=26.0, inside_rh=61.0, inside_co2=900), settings(fan_min=1))
+    assert d.fan_speed == 2, d
+
+
+def test_co2_low_with_light_only():
+    r = dict(inside_temp=26.0, inside_rh=61.0, inside_co2=500)
+    assert c.decide(readings(**r), settings()).fan_speed == 4
+    night = c.decide(readings(light_on=False, **r), settings(temp_min_night=19))
+    assert night.fan_speed == 2
+
+
+def test_co2_low_but_outside_poorer():
+    d = c.decide(readings(inside_temp=26.0, inside_rh=61.0, inside_co2=500, outside_co2=450), settings())
+    assert d.fan_speed == 2
+
+
+def test_humid_outside_drier_fan_and_dehumidifier():
+    d = c.decide(readings(inside_temp=25, inside_rh=75), settings())
+    assert d.fan_speed == 4 and d.dehumidifier_on is True, d
+
+
+def test_humid_outside_wetter_only_dehumidifier():
+    # outside 24 degC / 90 % holds more water than inside 25 degC / 75 %
+    d = c.decide(readings(inside_temp=25, inside_rh=75, outside_temp=24, outside_rh=90, inside_co2=900), settings(fan_min=1))
+    assert d.dehumidifier_on is True and d.fan_speed == 2, d
+
+
+def test_humid_outside_wetter_but_co2_low():
+    d = c.decide(readings(inside_temp=25, inside_rh=75, outside_temp=24, outside_rh=90, inside_co2=500), settings())
+    assert d.dehumidifier_on is True and d.fan_speed == 4, d
+
+
+def test_hot_beats_cold_brake_and_dry_brake():
+    d = c.decide(readings(inside_temp=30, inside_rh=30), settings())
+    assert d.fan_speed == 4, d
+
+
+def test_too_dry_brakes_co2():
+    # outside air drier still: exhaust would dry further, so CO2 must wait
+    d = c.decide(readings(inside_temp=26, inside_rh=35, outside_rh=30, inside_co2=500), settings())
+    assert d.fan_speed == 2, d
+    # outside air wetter than the dry inside air: exhaust helps, CO2 may raise it
+    d = c.decide(readings(inside_temp=26, inside_rh=35, outside_rh=60, inside_co2=500), settings())
+    assert d.fan_speed == 4, d
+
+
+def test_too_cold_brakes():
+    d = c.decide(readings(inside_temp=21, inside_rh=75, outside_temp=15, outside_rh=50), settings())
+    # humidity above rh_max with drier outside air is a hard limit: still raise
+    assert d.fan_speed == 4, d
+    d = c.decide(readings(inside_temp=21, inside_rh=61, outside_temp=15, outside_rh=50, inside_co2=500), settings())
+    assert d.fan_speed == 2, d
+
+
+def test_bounds():
+    hot = dict(inside_temp=30, inside_rh=50)
+    assert c.decide(readings(fan_speed=8, **hot), settings()).fan_speed is None
+    assert c.decide(readings(fan_speed=9, **hot), settings()).fan_speed == 8
+    assert c.decide(readings(fan_speed=0, inside_temp=26, inside_rh=61, inside_co2=900), settings(fan_min=2)).fan_speed == 1
+
+
+def test_hold_band():
+    # 27.5 degC is within 1 degC below temp_max 28: a running fan is held
+    d = c.decide(readings(inside_temp=27.5, inside_rh=64, inside_co2=900), settings())
+    assert d.fan_speed is None and "bleibt auf 3" in d.reason, d
+
+
+def test_dehumidifier_hysteresis():
+    s = settings()
+    # vpd above target, rh 55 < 70-3 -> off
+    assert c.decide(readings(inside_temp=25, inside_rh=55, dehumidifier_on=True), s).dehumidifier_on is False
+    # rh 68 between 67 and 70, vpd above target -> keep current
+    on = c.decide(readings(inside_temp=27.5, inside_rh=68, dehumidifier_on=True), s)
+    assert on.dehumidifier_on is None, on
+
+
+def test_too_dry_outside_wetter_raises():
+    d = c.decide(readings(inside_temp=26, inside_rh=35, outside_rh=60, inside_co2=900), settings())
+    assert d.fan_speed == 4 and "Raumluft feuchter" in d.reason, d
+
+
+def test_too_cold_beats_dry_benefit():
+    d = c.decide(readings(inside_temp=21, inside_rh=35, outside_temp=15, outside_rh=90, inside_co2=900), settings())
+    assert d.fan_speed == 2, d
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    for t in tests:
+        t()
+        print("ok", t.__name__)
+    print(len(tests), "tests passed")

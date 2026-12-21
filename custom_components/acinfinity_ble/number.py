@@ -32,6 +32,11 @@ async def async_setup_entry(
     entry: ACInfinityConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
+    if entry.data.get("kind") == "regulation":
+        from .regulation_entities import async_setup_number
+
+        await async_setup_number(entry, async_add_entities)
+        return
     ports = entry.runtime_data.connection.port_count or 8
     async_add_entities(ACInfinityFanSpeed(entry, port) for port in range(1, ports + 1))
 

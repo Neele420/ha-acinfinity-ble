@@ -10,11 +10,60 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.const import CONF_ADDRESS, CONF_NAME
+from homeassistant.core import callback
+from homeassistant.helpers import selector
 
 from .const import DOMAIN
 from .protocol import MANUFACTURER_ID, device_type_name, parse_advertisement
+from .regulation import (
+    CONF_DEHUMIDIFIER,
+    CONF_FAN,
+    CONF_INSIDE_CO2,
+    CONF_INSIDE_RH,
+    CONF_INSIDE_RH_FALLBACK,
+    CONF_INSIDE_TEMP,
+    CONF_INSIDE_TEMP_FALLBACK,
+    CONF_KIND,
+    CONF_LIGHT,
+    CONF_OUTSIDE_CO2,
+    CONF_OUTSIDE_RH,
+    CONF_OUTSIDE_TEMP,
+    KIND_REGULATION,
+)
+
+
+def _sensor(device_class: str) -> selector.EntitySelector:
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class=device_class))
+
+
+def _regulation_schema(defaults: dict[str, Any], with_name: bool) -> vol.Schema:
+    def opt(key: str) -> vol.Optional:
+        return vol.Optional(key, description={"suggested_value": defaults.get(key)})
+
+    def req(key: str) -> vol.Required:
+        return vol.Required(key, description={"suggested_value": defaults.get(key)})
+
+    fields: dict = {}
+    if with_name:
+        fields[vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, ""))] = selector.TextSelector()
+    fields.update({
+        req(CONF_INSIDE_TEMP): _sensor("temperature"),
+        req(CONF_INSIDE_RH): _sensor("humidity"),
+        opt(CONF_INSIDE_TEMP_FALLBACK): _sensor("temperature"),
+        opt(CONF_INSIDE_RH_FALLBACK): _sensor("humidity"),
+        opt(CONF_OUTSIDE_TEMP): _sensor("temperature"),
+        opt(CONF_OUTSIDE_RH): _sensor("humidity"),
+        opt(CONF_INSIDE_CO2): _sensor("carbon_dioxide"),
+        opt(CONF_OUTSIDE_CO2): _sensor("carbon_dioxide"),
+        opt(CONF_LIGHT): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["sensor", "binary_sensor", "light", "switch"])
+        ),
+        req(CONF_FAN): selector.EntitySelector(selector.EntitySelectorConfig(domain="number")),
+        opt(CONF_DEHUMIDIFIER): selector.EntitySelector(selector.EntitySelectorConfig(domain="switch")),
+    })
+    return vol.Schema(fields)
 
 
 def _title(info: BluetoothServiceInfoBleak) -> str | None:
@@ -51,7 +100,28 @@ class ACInfinityBLEConfigFlow(ConfigFlow, domain=DOMAIN):
         self._set_confirm_only()
         return self.async_show_form(step_id="bluetooth_confirm", description_placeholders={"name": title})
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return RegulationOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        return config_entry.data.get(CONF_KIND) == KIND_REGULATION
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["controller", "regulation"])
+
+    async def async_step_regulation(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            await self.async_set_unique_id(f"regulation-{user_input[CONF_FAN]}")
+            self._abort_if_unique_id_configured()
+            name = user_input.pop(CONF_NAME)
+            return self.async_create_entry(title=name, data={CONF_KIND: KIND_REGULATION, **user_input})
+        return self.async_show_form(step_id="regulation", data_schema=_regulation_schema({}, with_name=True))
+
+    async def async_step_controller(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             address = user_input[CONF_ADDRESS]
             await self.async_set_unique_id(address, raise_on_progress=False)
@@ -68,6 +138,16 @@ class ACInfinityBLEConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self._candidates:
             return self.async_abort(reason="no_devices_found")
         return self.async_show_form(
-            step_id="user",
+            step_id="controller",
             data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(self._candidates)}),
         )
+
+
+class RegulationOptionsFlow(OptionsFlow):
+    """Change the entities of a regulation."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = {**self.config_entry.data, **self.config_entry.options}
+        return self.async_show_form(step_id="init", data_schema=_regulation_schema(current, with_name=False))

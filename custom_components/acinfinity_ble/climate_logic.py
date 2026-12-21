@@ -1,0 +1,213 @@
+"""Climate control decisions. Pure Python, no Home Assistant imports.
+
+Every cycle `decide()` gets the readings of the controlled space ("inside"),
+of the air the exhaust draws in ("outside", German "Raum") and the settings,
+and returns what the exhaust fan and the dehumidifier should do, plus a human
+readable reason.
+
+Principles:
+- The exhaust only runs above its minimum when there is a reason: CO2 too low
+  (only while the light is on), too warm, or too humid. And only if the
+  outside air actually helps: cooler, drier in absolute terms (g/m3), or richer in CO2.
+- Too cold or too dry pulls the fan back to its minimum, unless a hard limit
+  (too hot, or humidity above the maximum while the outside air is drier) needs it.
+- The fan moves at most one step per call. The caller limits the call rate.
+- A hold band around each limit prevents hunting.
+- The dehumidifier runs when it is too humid, independent of the fan.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+
+# phase key -> defaults. Users can change every value afterwards.
+PHASES: dict[str, dict[str, float]] = {
+    "seedling": {"vpd_target": 0.6, "rh_max": 80, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
+    "cutting": {"vpd_target": 0.5, "rh_max": 85, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
+    "vegetative": {"vpd_target": 1.0, "rh_max": 70, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
+    "early_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
+    "mid_flower": {"vpd_target": 1.3, "rh_max": 55, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
+    "late_flower": {"vpd_target": 1.4, "rh_max": 50, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 18},
+}
+DEFAULT_PHASE = "vegetative"
+
+VPD_BAND = 0.1  # kPa around the target before acting
+RH_HOLD = 3.0  # % below rh_max where a running action is held
+TEMP_HOLD = 1.0  # degC below temp_max where a running fan is held
+CO2_HOLD = 100.0  # ppm above co2_min where a running fan is held
+AH_MARGIN = 0.5  # g/m3: outside air must be at least this much drier to help
+TEMP_MARGIN = 0.5  # degC: outside air must be at least this much cooler to help
+CO2_MARGIN = 50.0  # ppm: outside air must have at least this much more CO2
+
+
+def saturation_vapour_pressure(temp_c: float) -> float:
+    """kPa (Tetens/Magnus)."""
+    return 0.61078 * math.exp(17.27 * temp_c / (temp_c + 237.3))
+
+
+def leaf_vpd(temp_c: float, rh: float, leaf_offset: float) -> float:
+    """VPD between leaf (air minus offset) and air, kPa."""
+    return saturation_vapour_pressure(temp_c - leaf_offset) - saturation_vapour_pressure(temp_c) * rh / 100
+
+
+def absolute_humidity(temp_c: float, rh: float) -> float:
+    """g/m3."""
+    return 2165.0 * saturation_vapour_pressure(temp_c) * rh / 100 / (temp_c + 273.15)
+
+
+@dataclass
+class Readings:
+    inside_temp: float | None
+    inside_rh: float | None
+    outside_temp: float | None = None
+    outside_rh: float | None = None
+    inside_co2: float | None = None
+    outside_co2: float | None = None
+    light_on: bool | None = None  # None: unknown, treated as day
+    fan_speed: int | None = None
+    dehumidifier_on: bool | None = None
+
+
+@dataclass
+class Settings:
+    vpd_target: float
+    rh_max: float
+    temp_max: float
+    temp_min_day: float
+    temp_min_night: float
+    fan_min: int = 0
+    fan_max: int = 8
+    co2_min: float = 600
+    leaf_offset: float = 1.5
+
+
+@dataclass
+class Decision:
+    fan_speed: int | None  # None: leave the fan alone
+    dehumidifier_on: bool | None  # None: leave it alone
+    reason: str
+    details: dict = field(default_factory=dict)
+
+
+def decide(r: Readings, s: Settings) -> Decision:
+    if r.inside_temp is None or r.inside_rh is None:
+        return Decision(None, None, "Innenwerte fehlen – keine Änderung")
+
+    day = r.light_on is not False
+    temp_min = s.temp_min_day if day else s.temp_min_night
+    vpd = leaf_vpd(r.inside_temp, r.inside_rh, s.leaf_offset)
+    ah_inside = absolute_humidity(r.inside_temp, r.inside_rh)
+    outside_known = r.outside_temp is not None and r.outside_rh is not None
+    ah_outside = absolute_humidity(r.outside_temp, r.outside_rh) if outside_known else None
+
+    # Does fresh air help? Unknown outside values: assume the usual case (yes) for heat and humidity.
+    outside_cooler = r.outside_temp is None or r.outside_temp < r.inside_temp - TEMP_MARGIN
+    outside_drier = ah_outside is None or ah_outside < ah_inside - AH_MARGIN
+    outside_co2_richer = r.outside_co2 is None or (r.inside_co2 is not None and r.outside_co2 > r.inside_co2 + CO2_MARGIN)
+
+    up: list[str] = []  # reasons to raise the fan
+    hold: list[str] = []  # reasons to keep it where it is
+    hard_up = False  # up reasons that also beat "too cold/too dry"
+
+    # heat
+    if r.inside_temp > s.temp_max and outside_cooler:
+        up.append(f"zu warm {r.inside_temp:.1f} > {s.temp_max:.1f} °C")
+        hard_up = True
+    elif r.inside_temp > s.temp_max - TEMP_HOLD and outside_cooler:
+        hold.append(f"Temperatur nahe Maximum ({r.inside_temp:.1f} °C)")
+    elif r.inside_temp > s.temp_max:
+        hold.append("zu warm, aber Raum nicht kühler")
+
+    # humidity
+    too_humid_rh = r.inside_rh > s.rh_max
+    too_humid_vpd = vpd < s.vpd_target - VPD_BAND
+    if (too_humid_rh or too_humid_vpd) and outside_drier:
+        if too_humid_rh:
+            up.append(f"Luftfeuchte {r.inside_rh:.0f} % > {s.rh_max:.0f} %, Raumluft trockener")
+            hard_up = True
+        else:
+            up.append(f"VPD {vpd:.2f} < {s.vpd_target:.2f} kPa, Raumluft trockener")
+    elif (r.inside_rh > s.rh_max - RH_HOLD or vpd < s.vpd_target) and outside_drier:
+        hold.append(f"Feuchte nahe Grenze (VPD {vpd:.2f} kPa)")
+
+    # too dry, and the outside air holds more water: fresh air helps
+    outside_wetter = ah_outside is not None and ah_outside > ah_inside + AH_MARGIN
+    if vpd > s.vpd_target + VPD_BAND and outside_wetter:
+        up.append(f"zu trocken (VPD {vpd:.2f} > {s.vpd_target:.2f} kPa), Raumluft feuchter")
+    elif vpd > s.vpd_target and outside_wetter:
+        hold.append(f"eher trocken (VPD {vpd:.2f} kPa), Raumluft feuchter")
+
+    # CO2, only with light
+    if day and r.inside_co2 is not None and outside_co2_richer:
+        if r.inside_co2 < s.co2_min:
+            up.append(f"CO2 {r.inside_co2:.0f} < {s.co2_min:.0f} ppm")
+        elif r.inside_co2 < s.co2_min + CO2_HOLD:
+            hold.append(f"CO2 nahe Minimum ({r.inside_co2:.0f} ppm)")
+
+    # brakes
+    brakes: list[str] = []
+    if r.inside_temp < temp_min and outside_cooler:
+        brakes.append(f"zu kalt {r.inside_temp:.1f} < {temp_min:.1f} °C")
+    if vpd > s.vpd_target + VPD_BAND and not too_humid_rh and outside_drier:
+        brakes.append(f"zu trocken (VPD {vpd:.2f} > {s.vpd_target:.2f} kPa)")
+
+    # fan
+    fan_target: int | None = None
+    current = r.fan_speed
+    if current is not None:
+        if brakes and not hard_up:
+            fan_target, why = s.fan_min, "; ".join(brakes)
+        elif up:
+            fan_target, why = current + 1, "; ".join(up)
+        elif hold:
+            fan_target, why = current, "; ".join(hold)
+        else:
+            fan_target, why = s.fan_min, "kein Grund für Abluft"
+        # one step per call, towards the target clamped to the user's bounds
+        desired = max(s.fan_min, min(s.fan_max, fan_target))
+        fan_target = current + (desired > current) - (desired < current)
+        if fan_target > current:
+            why += f" → Abluft {current} → {fan_target}"
+        elif fan_target < current:
+            why += f" → Abluft {current} → {fan_target}"
+        elif up and current >= s.fan_max:
+            why += f" → Abluft bleibt auf Maximum {current}"
+        else:
+            why += f" → Abluft bleibt auf {current}"
+    else:
+        why = "Abluft-Stufe unbekannt"
+
+    # dehumidifier
+    dehum: bool | None = None
+    if r.dehumidifier_on is not None:
+        if too_humid_rh or too_humid_vpd:
+            dehum = True
+        elif r.inside_rh < s.rh_max - RH_HOLD and vpd >= s.vpd_target:
+            dehum = False
+        else:
+            dehum = r.dehumidifier_on
+    dehum_text = {True: "Entfeuchter an", False: "Entfeuchter aus", None: ""}[dehum]
+    if dehum and not outside_drier and (too_humid_rh or too_humid_vpd):
+        dehum_text += " (Raumluft nicht trockener)"
+
+    reason = why + (f" | {dehum_text}" if dehum_text else "")
+    details = {
+        "day": day,
+        "leaf_vpd": round(vpd, 2),
+        "abs_humidity_inside": round(ah_inside, 2),
+        "abs_humidity_outside": round(ah_outside, 2) if ah_outside is not None else None,
+        "outside_cooler": outside_cooler,
+        "outside_drier": outside_drier,
+        "outside_co2_richer": outside_co2_richer,
+        "temp_min": temp_min,
+        "up": up,
+        "hold": hold,
+        "brakes": brakes,
+    }
+    return Decision(
+        None if current is None or fan_target == current else fan_target,
+        None if dehum is None or dehum == r.dehumidifier_on else dehum,
+        reason,
+        details,
+    )

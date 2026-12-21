@@ -27,6 +27,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .connection import ACInfinityConnection
+from .regulation import CONF_KIND, KIND_REGULATION, Regulator
 from .const import (
     ATTR_CONFIG_ENTRY,
     ATTR_IDS,
@@ -42,6 +43,7 @@ from .protocol import DEFAULT_READ_IDS, Advertisement, MANUFACTURER_ID, parse_ad
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
+REGULATION_PLATFORMS: list[Platform] = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -91,6 +93,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _set_fan_speed(call: ServiceCall) -> ServiceResponse:
         data = _get_data(hass, call.data[ATTR_CONFIG_ENTRY])
+        if not isinstance(data, ACInfinityData):
+            raise ServiceValidationError("This config entry is a regulation, not a controller")
         try:
             result = await data.connection.async_set_on_speed(call.data[ATTR_PORT], call.data[ATTR_SPEED])
         except Exception as err:  # noqa: BLE001 - report any BLE failure to the caller
@@ -111,6 +115,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _read_port(call: ServiceCall) -> ServiceResponse:
         data = _get_data(hass, call.data[ATTR_CONFIG_ENTRY])
+        if not isinstance(data, ACInfinityData):
+            raise ServiceValidationError("This config entry is a regulation, not a controller")
         try:
             result = await data.connection.async_read(call.data[ATTR_PORT], call.data[ATTR_IDS])
         except Exception as err:  # noqa: BLE001 - report any BLE failure to the caller
@@ -130,7 +136,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> bool:
-    """Set up a controller from a config entry."""
+    """Set up a controller or a regulation from a config entry."""
+    if entry.data.get(CONF_KIND) == KIND_REGULATION:
+        regulator = Regulator(hass, dict(entry.options) if entry.options else dict(entry.data))
+        entry.runtime_data = regulator
+        await hass.config_entries.async_forward_entry_setups(entry, REGULATION_PLATFORMS)
+        regulator.async_start()
+        entry.async_on_unload(regulator.async_stop)
+        entry.async_on_unload(entry.add_update_listener(_async_reload))
+        hass.async_create_task(regulator.async_run())
+        return True
+
     address: str = entry.unique_id
     connection = ACInfinityConnection(hass, address)
 
@@ -157,7 +173,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> bool:
     """Unload a config entry."""
+    if entry.data.get(CONF_KIND) == KIND_REGULATION:
+        return await hass.config_entries.async_unload_platforms(entry, REGULATION_PLATFORMS)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.connection.async_shutdown()
     return unloaded
+
+
+async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)

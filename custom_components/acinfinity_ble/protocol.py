@@ -223,7 +223,8 @@ STATUS_SENSOR_LEN = 4
 # id -> (key, divisor). Ids 1-3 are the external probe, 5-7 the sensor built
 # into the controller (checked by placing them in different climates and
 # comparing with a reference sensor and the vendor's cloud values).
-# 11 and 12 are not identified yet.
+# 11 is CO2 in ppm and 12 the light level of a CO2/light sensor (matched
+# against the vendor app values and a light ramp from 50 % to 100 %).
 STATUS_SENSORS: dict[int, tuple[str, int]] = {
     1: ("probe_temperature", 100),
     2: ("probe_humidity", 100),
@@ -231,8 +232,8 @@ STATUS_SENSORS: dict[int, tuple[str, int]] = {
     5: ("controller_temperature", 100),
     6: ("controller_humidity", 100),
     7: ("controller_vpd", 100),
-    11: ("sensor_11", 1),
-    12: ("sensor_12", 1),
+    11: ("sensor_11", 1),  # CO2 ppm of an attached CO2/light sensor
+    12: ("sensor_12", 10),  # light level of that sensor, 0.1 % steps
 }
 
 

@@ -19,6 +19,11 @@ async def async_setup_entry(
     entry: ACInfinityConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
+    if entry.data.get("kind") == "regulation":
+        from .regulation_entities import async_setup_switch
+
+        await async_setup_switch(entry, async_add_entities)
+        return
     async_add_entities([ACInfinityKeepConnectedSwitch(entry)])
 
 

@@ -2,18 +2,42 @@
   "config": {
     "flow_title": "{name}",
     "step": {
+      "bluetooth_confirm": {
+        "description": "Set up {name}? This version only reads data and never changes controller settings."
+      },
       "user": {
+        "title": "What do you want to set up?",
+        "menu_options": {
+          "controller": "AC Infinity controller (Bluetooth)",
+          "regulation": "Climate regulation for one space"
+        }
+      },
+      "controller": {
         "description": "Choose a discovered AC Infinity controller.",
         "data": {
           "address": "Device"
         }
       },
-      "bluetooth_confirm": {
-        "description": "Set up {name}? This version only reads data and never changes controller settings."
+      "regulation": {
+        "description": "Pick the sensors of the controlled space (inside) and of the air the exhaust draws in (outside). The regulation starts switched off and only shows what it would do.",
+        "data": {
+          "name": "Name",
+          "inside_temperature": "Inside temperature",
+          "inside_humidity": "Inside humidity",
+          "inside_temperature_fallback": "Inside temperature (fallback)",
+          "inside_humidity_fallback": "Inside humidity (fallback)",
+          "outside_temperature": "Outside air temperature",
+          "outside_humidity": "Outside air humidity",
+          "inside_co2": "Inside CO2",
+          "outside_co2": "Outside air CO2",
+          "light": "Light (on/off or brightness)",
+          "fan": "Exhaust fan speed (number entity)",
+          "dehumidifier": "Dehumidifier (switch)"
+        }
       }
     },
     "abort": {
-      "already_configured": "Device is already configured",
+      "already_configured": "Already configured",
       "no_devices_found": "No AC Infinity controllers found via Bluetooth",
       "not_supported": "Unsupported device"
     }
@@ -57,23 +81,72 @@
         "name": "Probe VPD"
       },
       "sensor_11": {
-        "name": "Sensor 11 (unidentified)"
+        "name": "CO2"
       },
       "sensor_12": {
-        "name": "Sensor 12 (unidentified)"
+        "name": "Light level"
       },
       "status_raw": {
         "name": "Status raw data"
+      },
+      "leaf_vpd": {
+        "name": "Leaf VPD"
+      },
+      "reason": {
+        "name": "Regulation reason"
       }
     },
     "switch": {
       "keep_connected": {
         "name": "Keep connected"
+      },
+      "regulation": {
+        "name": "Climate regulation"
       }
     },
     "number": {
       "fan_speed": {
         "name": "Port {port} speed"
+      },
+      "vpd_target": {
+        "name": "Target VPD"
+      },
+      "rh_max": {
+        "name": "Maximum humidity"
+      },
+      "temp_max": {
+        "name": "Maximum temperature"
+      },
+      "temp_min_day": {
+        "name": "Minimum temperature day"
+      },
+      "temp_min_night": {
+        "name": "Minimum temperature night"
+      },
+      "fan_min": {
+        "name": "Exhaust minimum"
+      },
+      "fan_max": {
+        "name": "Exhaust maximum"
+      },
+      "co2_min": {
+        "name": "CO2 minimum"
+      },
+      "leaf_offset": {
+        "name": "Leaf temperature offset"
+      }
+    },
+    "select": {
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "seedling": "Seedling",
+          "cutting": "Cutting",
+          "vegetative": "Vegetative",
+          "early_flower": "Early flower",
+          "mid_flower": "Main flower",
+          "late_flower": "Ripening"
+        }
       }
     }
   },
@@ -111,6 +184,26 @@
         "speed": {
           "name": "Speed",
           "description": "New speed, 0-10."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Pick the sensors of the controlled space (inside) and of the air the exhaust draws in (outside). The regulation starts switched off and only shows what it would do.",
+        "data": {
+          "inside_temperature": "Inside temperature",
+          "inside_humidity": "Inside humidity",
+          "inside_temperature_fallback": "Inside temperature (fallback)",
+          "inside_humidity_fallback": "Inside humidity (fallback)",
+          "outside_temperature": "Outside air temperature",
+          "outside_humidity": "Outside air humidity",
+          "inside_co2": "Inside CO2",
+          "outside_co2": "Outside air CO2",
+          "light": "Light (on/off or brightness)",
+          "fan": "Exhaust fan speed (number entity)",
+          "dehumidifier": "Dehumidifier (switch)"
         }
       }
     }

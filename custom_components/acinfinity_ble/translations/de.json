@@ -2,18 +2,42 @@
   "config": {
     "flow_title": "{name}",
     "step": {
+      "bluetooth_confirm": {
+        "description": "{name} einrichten? Diese Version liest nur Daten und ändert nie Einstellungen am Controller."
+      },
       "user": {
+        "title": "Was möchtest du einrichten?",
+        "menu_options": {
+          "controller": "AC Infinity Controller (Bluetooth)",
+          "regulation": "Klimaregelung für einen Raum"
+        }
+      },
+      "controller": {
         "description": "Wähle einen gefundenen AC Infinity Controller.",
         "data": {
           "address": "Gerät"
         }
       },
-      "bluetooth_confirm": {
-        "description": "{name} einrichten? Diese Version liest nur Daten und ändert nie Einstellungen am Controller."
+      "regulation": {
+        "description": "Wähle die Sensoren des geregelten Raums (innen) und der Luft, die die Abluft nachzieht (Raum/außen). Die Regelung startet ausgeschaltet und zeigt nur, was sie tun würde.",
+        "data": {
+          "name": "Name",
+          "inside_temperature": "Temperatur innen",
+          "inside_humidity": "Luftfeuchte innen",
+          "inside_temperature_fallback": "Temperatur innen (Ersatz)",
+          "inside_humidity_fallback": "Luftfeuchte innen (Ersatz)",
+          "outside_temperature": "Temperatur Raumluft",
+          "outside_humidity": "Luftfeuchte Raumluft",
+          "inside_co2": "CO2 innen",
+          "outside_co2": "CO2 Raumluft",
+          "light": "Licht (an/aus oder Helligkeit)",
+          "fan": "Abluft-Stufe (Zahl-Entität)",
+          "dehumidifier": "Entfeuchter (Schalter)"
+        }
       }
     },
     "abort": {
-      "already_configured": "Gerät ist bereits eingerichtet",
+      "already_configured": "Bereits eingerichtet",
       "no_devices_found": "Keine AC Infinity Controller per Bluetooth gefunden",
       "not_supported": "Gerät wird nicht unterstützt"
     }
@@ -57,23 +81,72 @@
         "name": "Sonde VPD"
       },
       "sensor_11": {
-        "name": "Sensor 11 (unbekannt)"
+        "name": "CO2"
       },
       "sensor_12": {
-        "name": "Sensor 12 (unbekannt)"
+        "name": "Lichtstärke"
       },
       "status_raw": {
         "name": "Statusdaten roh"
+      },
+      "leaf_vpd": {
+        "name": "Blatt-VPD"
+      },
+      "reason": {
+        "name": "Regelgrund"
       }
     },
     "switch": {
       "keep_connected": {
         "name": "Verbindung halten"
+      },
+      "regulation": {
+        "name": "Klimaregelung"
       }
     },
     "number": {
       "fan_speed": {
         "name": "Port {port} Stufe"
+      },
+      "vpd_target": {
+        "name": "Ziel-VPD"
+      },
+      "rh_max": {
+        "name": "Maximale Luftfeuchte"
+      },
+      "temp_max": {
+        "name": "Maximale Temperatur"
+      },
+      "temp_min_day": {
+        "name": "Minimale Temperatur Tag"
+      },
+      "temp_min_night": {
+        "name": "Minimale Temperatur Nacht"
+      },
+      "fan_min": {
+        "name": "Abluft Minimum"
+      },
+      "fan_max": {
+        "name": "Abluft Maximum"
+      },
+      "co2_min": {
+        "name": "CO2 Minimum"
+      },
+      "leaf_offset": {
+        "name": "Blatttemperatur-Abstand"
+      }
+    },
+    "select": {
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "seedling": "Keimling",
+          "cutting": "Steckling",
+          "vegetative": "Wachstum",
+          "early_flower": "Frühe Blüte",
+          "mid_flower": "Hauptblüte",
+          "late_flower": "Reife"
+        }
       }
     }
   },
@@ -111,6 +184,26 @@
         "speed": {
           "name": "Stufe",
           "description": "Neue Stufe, 0–10."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Wähle die Sensoren des geregelten Raums (innen) und der Luft, die die Abluft nachzieht (Raum/außen). Die Regelung startet ausgeschaltet und zeigt nur, was sie tun würde.",
+        "data": {
+          "inside_temperature": "Temperatur innen",
+          "inside_humidity": "Luftfeuchte innen",
+          "inside_temperature_fallback": "Temperatur innen (Ersatz)",
+          "inside_humidity_fallback": "Luftfeuchte innen (Ersatz)",
+          "outside_temperature": "Temperatur Raumluft",
+          "outside_humidity": "Luftfeuchte Raumluft",
+          "inside_co2": "CO2 innen",
+          "outside_co2": "CO2 Raumluft",
+          "light": "Licht (an/aus oder Helligkeit)",
+          "fan": "Abluft-Stufe (Zahl-Entität)",
+          "dehumidifier": "Entfeuchter (Schalter)"
         }
       }
     }

@@ -16,7 +16,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPressure, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPressure, UnitOfRatio, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -99,6 +99,11 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up sensors."""
+    if entry.data.get("kind") == "regulation":
+        from .regulation_entities import async_setup_sensor
+
+        await async_setup_sensor(entry, async_add_entities)
+        return
     coordinator = entry.runtime_data.coordinator
     processor = PassiveBluetoothDataProcessor(_to_update)
     entry.async_on_unload(
@@ -154,11 +159,13 @@ STATUS_DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
     ),
     SensorEntityDescription(
         key="sensor_11", translation_key="sensor_11",
-        state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.CO2, native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION,
+        state_class=SensorStateClass.MEASUREMENT,
     ),
     SensorEntityDescription(
         key="sensor_12", translation_key="sensor_12",
-        state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement=PERCENTAGE, state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
     ),
     SensorEntityDescription(
         key="status_raw", translation_key="status_raw", entity_category=EntityCategory.DIAGNOSTIC,
