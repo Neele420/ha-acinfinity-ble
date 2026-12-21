@@ -1,7 +1,7 @@
 """AC Infinity BLE: local Bluetooth access to AC Infinity UIS controllers.
 
-Version 0.1 is read-only: passive sensors from advertisements plus a
-`read_port` action that sends a single read request over GATT.
+Passive sensors from advertisements, status sensors over a kept connection,
+a `read_port` action and, as the only write, `set_fan_speed`.
 """
 
 from __future__ import annotations
@@ -34,6 +34,8 @@ from .const import (
     DOMAIN,
     EVENT_RESPONSE,
     SERVICE_READ_PORT,
+    SERVICE_SET_FAN_SPEED,
+    ATTR_SPEED,
 )
 from .protocol import DEFAULT_READ_IDS, Advertisement, MANUFACTURER_ID, parse_advertisement
 
@@ -66,16 +68,49 @@ READ_PORT_SCHEMA = vol.Schema(
 
 
 
+SET_FAN_SPEED_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required(ATTR_PORT): vol.All(vol.Coerce(int), vol.Range(min=1, max=16)),
+        vol.Required(ATTR_SPEED): vol.All(vol.Coerce(int), vol.Range(min=0, max=10)),
+    }
+)
+
+
+def _get_data(hass: HomeAssistant, entry_id: str) -> "ACInfinityData":
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.domain != DOMAIN:
+        raise ServiceValidationError("Unknown AC Infinity BLE config entry")
+    if entry.state is not ConfigEntryState.LOADED:
+        raise ServiceValidationError("AC Infinity BLE config entry is not loaded")
+    return entry.runtime_data
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the read_port action."""
+    """Register the actions."""
+
+    async def _set_fan_speed(call: ServiceCall) -> ServiceResponse:
+        data = _get_data(hass, call.data[ATTR_CONFIG_ENTRY])
+        try:
+            result = await data.connection.async_set_on_speed(call.data[ATTR_PORT], call.data[ATTR_SPEED])
+        except Exception as err:  # noqa: BLE001 - report any BLE failure to the caller
+            _LOGGER.warning("set_fan_speed failed: %s", err)
+            raise HomeAssistantError(f"set_fan_speed failed: {err}") from err
+        hass.bus.async_fire(EVENT_RESPONSE, result)
+        if not result["success"]:
+            raise HomeAssistantError(f"set_fan_speed did not take effect: {result}")
+        return result
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_FAN_SPEED,
+        _set_fan_speed,
+        schema=SET_FAN_SPEED_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
     async def _read_port(call: ServiceCall) -> ServiceResponse:
-        entry = hass.config_entries.async_get_entry(call.data[ATTR_CONFIG_ENTRY])
-        if entry is None or entry.domain != DOMAIN:
-            raise ServiceValidationError("Unknown AC Infinity BLE config entry")
-        if entry.state is not ConfigEntryState.LOADED:
-            raise ServiceValidationError("AC Infinity BLE config entry is not loaded")
-        data: ACInfinityData = entry.runtime_data
+        data = _get_data(hass, call.data[ATTR_CONFIG_ENTRY])
         try:
             result = await data.connection.async_read(call.data[ATTR_PORT], call.data[ATTR_IDS])
         except Exception as err:  # noqa: BLE001 - report any BLE failure to the caller

@@ -20,8 +20,14 @@ HEADER_LEN = 8  # magic(2) + payload length(2) + sequence(2) + header crc(2)
 FRAME_OVERHEAD = 12  # header(8) + reserved(1) + command(1) + body crc(2)
 
 CMD_READ = 0x01
-# Write (0x03) and system (0x08) commands exist, but this version
-# deliberately never builds them.
+CMD_WRITE = 0x03
+# System commands (0x08: factory reset, etc.) are never built.
+# The only write this module can build is the "On" speed block (0x12),
+# see build_on_speed_write(). Mode, schedule, WiFi, reset and OTA writes
+# are deliberately not implemented.
+
+PARAM_ON = 0x12
+MAX_SPEED = 10
 
 PARAM_END = 0xFF
 
@@ -251,3 +257,38 @@ def parse_status(data: bytes, port_count: int = 8) -> dict[str, float] | None:
             key, divisor = STATUS_SENSORS[sensor_id]
             values[key] = raw / divisor if divisor != 1 else raw
     return values
+
+
+# --- The single supported write: "On" speed of a port ------------------------
+# H family (CTR89Q, protocol version 13) write block: 12 01 <byte>, where
+# byte = (typeOn & 0x0F) | (speed << 4). Verified by reading port 2 (on byte
+# 0x41 while the fan ran at speed 4) and by the app's HFamilialResolution.
+
+
+def on_byte_speed(on_byte: int) -> int:
+    return (on_byte >> 4) & 0x0F
+
+
+def build_on_speed_write(port: int, current_on_byte: int, speed: int, sequence: int) -> bytes:
+    """Frame that changes only the speed nibble of the On block of `port`."""
+    if not 1 <= port <= 16:
+        raise ValueError(f"invalid port {port}")
+    if not 0 <= speed <= MAX_SPEED:
+        raise ValueError(f"invalid speed {speed}")
+    if not 0 <= current_on_byte <= 0xFF:
+        raise ValueError(f"invalid on byte {current_on_byte}")
+    new_byte = (current_on_byte & 0x0F) | (speed << 4)
+    payload = bytes((PARAM_ON, 0x01, new_byte, PARAM_END, port))
+    return build_frame(CMD_WRITE, payload, sequence)
+
+
+def write_result_ok(payload: bytes) -> bool:
+    """The app's checkResult(): every second byte is a status, 1 means failure."""
+    return all(payload[i] != 1 for i in range(1, len(payload), 2))
+
+
+def find_block(blocks: list[dict], param_id: int) -> bytes | None:
+    for block in blocks:
+        if block["id"] == param_id and not block.get("truncated"):
+            return bytes.fromhex(block["data"])
+    return None

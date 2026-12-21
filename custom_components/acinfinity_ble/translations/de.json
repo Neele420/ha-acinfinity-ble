@@ -90,6 +90,24 @@
           "description": "Zu lesende Parameter-IDs, Standard 16, 32, 4 (Modus-Daten des Ports)."
         }
       }
+    },
+    "set_fan_speed": {
+      "name": "Lüfterstufe setzen",
+      "description": "Ändert nur die Stufe der On-Einstellung des Ports (0–10). Liest vorher den aktuellen Wert und prüft danach die Änderung. Modus, Zeitplan und alle anderen Einstellungen bleiben unverändert.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "Der AC Infinity BLE Controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port des Lüfters (1–16)."
+        },
+        "speed": {
+          "name": "Stufe",
+          "description": "Neue Stufe, 0–10."
+        }
+      }
     }
   }
 }

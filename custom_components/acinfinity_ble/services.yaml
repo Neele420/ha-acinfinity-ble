@@ -16,3 +16,27 @@ read_port:
       default: [16, 32, 4]
       selector:
         object:
+
+set_fan_speed:
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: acinfinity_ble
+    port:
+      required: true
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    speed:
+      required: true
+      default: 4
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider

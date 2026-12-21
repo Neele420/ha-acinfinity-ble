@@ -87,6 +87,26 @@ def test_status() -> None:
     assert p.parse_status(RESPONSE) is None
 
 
+def test_on_speed_write() -> None:
+    frame = p.build_on_speed_write(2, 0x41, 5, 7)
+    parsed = p.parse_frame(frame)
+    assert parsed.command == p.CMD_WRITE and parsed.header_crc_ok and parsed.body_crc_ok
+    assert parsed.payload.hex(" ") == "12 01 51 ff 02"
+    assert p.on_byte_speed(0x41) == 4 and p.on_byte_speed(0x51) == 5
+    assert p.build_on_speed_write(1, 0x5A, 10, 1)[10:15].hex(" ") == "12 01 aa ff 01"
+    for bad in ((0, 0x41, 5), (2, 0x41, 11), (2, 0x41, -1), (17, 0x41, 1)):
+        try:
+            p.build_on_speed_write(bad[0], bad[1], bad[2], 1)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_write_result() -> None:
+    assert p.write_result_ok(bytes.fromhex("1200ff02"))
+    assert not p.write_result_ok(bytes.fromhex("1201ff02"))
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:

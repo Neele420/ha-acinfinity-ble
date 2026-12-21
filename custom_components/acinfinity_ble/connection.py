@@ -1,4 +1,4 @@
-"""GATT connection handling. Still read-only: only READ requests are ever built.
+"""GATT connection handling. The only write is the On speed of a port (set_fan_speed).
 
 The connection can be kept open ("keep connected" switch). While connected the
 controller pushes a status packet about once a second, which feeds the status
@@ -25,13 +25,18 @@ from .const import RECONNECT_DELAY, RESPONSE_TIMEOUT
 from .protocol import (
     FRAME_START,
     NOTIFY_UUID,
+    PARAM_ON,
     WRITE_UUID,
+    build_on_speed_write,
     build_read_request,
     expected_frame_length,
+    find_block,
     is_status_packet,
+    on_byte_speed,
     parse_frame,
     parse_status,
     parse_tlv,
+    write_result_ok,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -196,53 +201,109 @@ class ACInfinityConnection:
         if total is not None and len(self._buffer) >= total:
             self._response.set_result(bytes(self._buffer[:total]))
 
-    # -- read request ----------------------------------------------------
+    # -- requests --------------------------------------------------------
     def _next_sequence(self) -> int:
         self._sequence = (self._sequence + 1) & 0xFFFF or 1
         return self._sequence
+
+    async def _transact(self, client: BleakClient, request: bytes) -> tuple[bytes | None, list[str]]:
+        """Send one frame and wait for the matching response. Caller holds the lock."""
+        self._buffer = bytearray()
+        self._notifications = []
+        self._response = self._hass.loop.create_future()
+        try:
+            _LOGGER.debug("TX %s", request.hex(" "))
+            await client.write_gatt_char(WRITE_UUID, request, response=True)
+            try:
+                return await asyncio.wait_for(self._response, RESPONSE_TIMEOUT), self._notifications
+            except TimeoutError:
+                return None, self._notifications
+        finally:
+            self._response = None
+            self._notifications = None
+
+    def _decode(self, raw: bytes, sequence: int) -> dict[str, Any]:
+        frame = parse_frame(raw)
+        return {
+            "response": frame.raw.hex(" "),
+            "sequence_ok": frame.sequence == sequence,
+            "header_crc_ok": frame.header_crc_ok,
+            "body_crc_ok": frame.body_crc_ok,
+            "flags": frame.flags,
+            "command": frame.command,
+            "payload": frame.payload.hex(" "),
+            "blocks": parse_tlv(frame.payload),
+        }
+
+    async def _read_locked(self, client: BleakClient, port: int, ids: list[int]) -> dict[str, Any]:
+        sequence = self._next_sequence()
+        request = build_read_request(port, ids, sequence)
+        result: dict[str, Any] = {"address": self._address, "port": port, "ids": ids, "request": request.hex(" ")}
+        raw, notifications = await self._transact(client, request)
+        if raw is None:
+            result["error"] = "no complete response frame within timeout"
+            result["notifications"] = notifications
+            _LOGGER.warning("No complete response from %s: %s", self._address, notifications)
+            return result
+        result.update(self._decode(raw, sequence))
+        return result
 
     async def async_read(self, port: int, ids: list[int]) -> dict[str, Any]:
         """Send a READ request for `ids` on `port` and return the decoded answer."""
         async with self._lock:
             temporary = not self.connected
             client = await self._ensure_connected()
-            sequence = self._next_sequence()
-            request = build_read_request(port, ids, sequence)
-            self._buffer = bytearray()
-            self._notifications = []
-            self._response = self._hass.loop.create_future()
-            result: dict[str, Any] = {
-                "address": self._address,
-                "port": port,
-                "ids": ids,
-                "request": request.hex(" "),
-            }
             try:
-                _LOGGER.debug("TX %s", request.hex(" "))
-                await client.write_gatt_char(WRITE_UUID, request, response=True)
-                try:
-                    raw = await asyncio.wait_for(self._response, RESPONSE_TIMEOUT)
-                except TimeoutError:
-                    result["error"] = "no complete response frame within timeout"
-                    result["notifications"] = self._notifications
-                    _LOGGER.warning("No complete response from %s: %s", self._address, self._notifications)
-                    return result
+                result = await self._read_locked(client, port, ids)
             finally:
-                self._response = None
-                self._notifications = None
+                if temporary and not self._keep_connected:
+                    await self._disconnect()
+            _LOGGER.info("read_port result: %s", result)
+            return result
+
+    async def async_set_on_speed(self, port: int, speed: int) -> dict[str, Any]:
+        """Change only the speed nibble of the On block of `port`.
+
+        Reads the current On byte first, writes it back with the new speed and
+        reads it again to verify. This is the only write this integration does.
+        """
+        async with self._lock:
+            temporary = not self.connected
+            client = await self._ensure_connected()
+            try:
+                before = await self._read_locked(client, port, [PARAM_ON])
+                if "error" in before or not (before["header_crc_ok"] and before["body_crc_ok"]):
+                    raise RuntimeError(f"could not read the current On byte of port {port}: {before}")
+                current = find_block(before["blocks"], PARAM_ON)
+                if current is None or len(current) != 1:
+                    raise RuntimeError(f"port {port} returned no On block: {before['blocks']}")
+
+                sequence = self._next_sequence()
+                request = build_on_speed_write(port, current[0], speed, sequence)
+                raw, notifications = await self._transact(client, request)
+                if raw is None:
+                    write: dict[str, Any] = {"error": "no response to write", "notifications": notifications}
+                else:
+                    write = self._decode(raw, sequence)
+                    write["accepted"] = write_result_ok(bytes.fromhex(write["payload"]))
+                write["request"] = request.hex(" ")
+
+                after = await self._read_locked(client, port, [PARAM_ON])
+                after_byte = find_block(after.get("blocks", []), PARAM_ON)
+            finally:
                 if temporary and not self._keep_connected:
                     await self._disconnect()
 
-            frame = parse_frame(raw)
-            result.update(
-                response=frame.raw.hex(" "),
-                sequence_ok=frame.sequence == sequence,
-                header_crc_ok=frame.header_crc_ok,
-                body_crc_ok=frame.body_crc_ok,
-                flags=frame.flags,
-                command=frame.command,
-                payload=frame.payload.hex(" "),
-                blocks=parse_tlv(frame.payload),
-            )
-            _LOGGER.info("read_port result: %s", result)
+            result = {
+                "address": self._address,
+                "port": port,
+                "speed_requested": speed,
+                "on_byte_before": f"{current[0]:02x}",
+                "speed_before": on_byte_speed(current[0]),
+                "write": write,
+                "on_byte_after": after_byte.hex() if after_byte else None,
+                "speed_after": on_byte_speed(after_byte[0]) if after_byte else None,
+            }
+            result["success"] = result["speed_after"] == speed
+            _LOGGER.info("set_fan_speed result: %s", result)
             return result

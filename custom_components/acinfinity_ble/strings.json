@@ -90,6 +90,24 @@
           "description": "Parameter ids to read, default 16, 32, 4 (port mode data)."
         }
       }
+    },
+    "set_fan_speed": {
+      "name": "Set fan speed",
+      "description": "Changes only the speed of the port's On setting (0-10). Reads the current value first and verifies the change afterwards. Mode, schedule and all other settings stay untouched.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "The AC Infinity BLE controller."
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port of the fan (1-16)."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "New speed, 0-10."
+        }
+      }
     }
   }
 }
