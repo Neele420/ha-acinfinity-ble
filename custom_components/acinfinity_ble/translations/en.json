@@ -70,6 +70,11 @@
       "keep_connected": {
         "name": "Keep connected"
       }
+    },
+    "number": {
+      "fan_speed": {
+        "name": "Port {port} fan speed"
+      }
     }
   },
   "services": {

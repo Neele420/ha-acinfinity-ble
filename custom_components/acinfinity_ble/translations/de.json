@@ -70,6 +70,11 @@
       "keep_connected": {
         "name": "Verbindung halten"
       }
+    },
+    "number": {
+      "fan_speed": {
+        "name": "Port {port} Lüfterstufe"
+      }
     }
   },
   "services": {
