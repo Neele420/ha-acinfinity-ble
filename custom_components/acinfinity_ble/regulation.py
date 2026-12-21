@@ -52,6 +52,8 @@ class Regulator:
         self.hass = hass
         self.config = config
         self.enabled = False
+        self.energy_saving = True
+        self._fan_at_max_since: float | None = None
         self.phase = DEFAULT_PHASE
         self.values: dict[str, float] = {**PHASES[DEFAULT_PHASE], **GENERAL_DEFAULTS}
         self.decision: Decision | None = None
@@ -100,6 +102,10 @@ class Regulator:
     def set_value(self, key: str, value: float) -> None:
         self.values[key] = value
         self._notify()
+
+    async def async_set_energy_saving(self, saving: bool) -> None:
+        self.energy_saving = saving
+        await self.async_run()
 
     async def async_set_enabled(self, enabled: bool) -> None:
         self.enabled = enabled
@@ -153,6 +159,13 @@ class Regulator:
                 temp, rh = fb_temp, fb_rh
                 notes.append("Ersatzsensor")
         fan = self._number(CONF_FAN)
+        now = time.monotonic()
+        if fan is not None and fan >= self.values["fan_max"]:
+            if self._fan_at_max_since is None:
+                self._fan_at_max_since = now
+        else:
+            self._fan_at_max_since = None
+        at_max = now - self._fan_at_max_since if self._fan_at_max_since is not None else 0.0
         return (
             Readings(
                 inside_temp=temp,
@@ -164,6 +177,7 @@ class Regulator:
                 light_on=self._light_on(),
                 fan_speed=int(round(fan)) if fan is not None else None,
                 dehumidifier_on=self._switch_on(CONF_DEHUMIDIFIER),
+                fan_at_max_seconds=at_max,
             ),
             notes,
         )
@@ -180,6 +194,7 @@ class Regulator:
             fan_max=int(v["fan_max"]),
             co2_min=v["co2_min"],
             leaf_offset=v["leaf_offset"],
+            energy_saving=self.energy_saving,
         )
 
     # -- cycle -------------------------------------------------------------

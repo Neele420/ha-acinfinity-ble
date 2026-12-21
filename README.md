@@ -2,7 +2,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.3.0. Adds a climate regulation. The only controller write is still the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
+> **Status: v0.3.1. Adds a climate regulation. The only controller write is still the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -50,6 +50,7 @@ Add it via **Settings → Devices & services → Add integration → AC Infinity
 | **Phase** | Seedling, Cutting, Vegetative, Early flower, Main flower, Ripening. Selecting one loads its default limits |
 | Target VPD, maximum humidity, maximum temperature, minimum temperature day/night | limits, editable per space |
 | Exhaust minimum / maximum, CO2 minimum, leaf temperature offset | editable per space |
+| **Energy saving** switch | on by default: the exhaust goes first, see below |
 | Leaf VPD, Regulation reason | current leaf VPD and a plain-text reason (details in the attributes) |
 
 How it decides, once a minute:
@@ -58,6 +59,7 @@ How it decides, once a minute:
 - **Too cold** or **too dry** pulls the exhaust back towards the minimum. Only too hot, or humidity above the maximum while the outside air is drier, overrides that.
 - The exhaust moves one step at a time, at most every 2 minutes, with a hold band around each limit.
 - The dehumidifier runs while it is too humid, with hysteresis and at least 5 minutes between switches. If the outside air is not drier, the exhaust stays low so it does not pull in moist air.
+- **Energy saving** (default on): a fan uses far less power than a dehumidifier, so the exhaust goes first. The dehumidifier only starts when humidity is above the maximum **and** the outside air is not drier or the exhaust has run at its maximum for 10 minutes, or in an emergency (5 % above the maximum). A low VPD alone never starts it, and it stops 3 % below the maximum.
 - Missing inside values: nothing is changed.
 
 ## License

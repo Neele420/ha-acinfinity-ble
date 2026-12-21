@@ -102,6 +102,9 @@
       },
       "regulation": {
         "name": "Climate regulation"
+      },
+      "energy_saving": {
+        "name": "Energy saving"
       }
     },
     "number": {

@@ -13,7 +13,10 @@ Principles:
   (too hot, or humidity above the maximum while the outside air is drier) needs it.
 - The fan moves at most one step per call. The caller limits the call rate.
 - A hold band around each limit prevents hunting.
-- The dehumidifier runs when it is too humid, independent of the fan.
+- The dehumidifier runs when it is too humid. With energy saving (default) the
+  fan goes first: the dehumidifier only starts if the outside air is not drier,
+  if the fan has been at its maximum for FAN_MAX_WAIT, or in an emergency
+  (RH_EMERGENCY above the humidity maximum). A low VPD alone never starts it.
 """
 
 from __future__ import annotations
@@ -39,6 +42,8 @@ CO2_HOLD = 100.0  # ppm above co2_min where a running fan is held
 AH_MARGIN = 0.5  # g/m3: outside air must be at least this much drier to help
 TEMP_MARGIN = 0.5  # degC: outside air must be at least this much cooler to help
 CO2_MARGIN = 50.0  # ppm: outside air must have at least this much more CO2
+RH_EMERGENCY = 5.0  # % above rh_max: dehumidifier at once, even when saving energy
+FAN_MAX_WAIT = 600  # s the fan must run at its maximum before the dehumidifier helps (saving)
 
 
 def saturation_vapour_pressure(temp_c: float) -> float:
@@ -67,6 +72,7 @@ class Readings:
     light_on: bool | None = None  # None: unknown, treated as day
     fan_speed: int | None = None
     dehumidifier_on: bool | None = None
+    fan_at_max_seconds: float = 0.0  # how long the fan has been at its maximum
 
 
 @dataclass
@@ -80,6 +86,7 @@ class Settings:
     fan_max: int = 8
     co2_min: float = 600
     leaf_offset: float = 1.5
+    energy_saving: bool = True
 
 
 @dataclass
@@ -180,7 +187,26 @@ def decide(r: Readings, s: Settings) -> Decision:
 
     # dehumidifier
     dehum: bool | None = None
-    if r.dehumidifier_on is not None:
+    dehum_note = ""
+    if r.dehumidifier_on is not None and s.energy_saving:
+        emergency = r.inside_rh >= s.rh_max + RH_EMERGENCY
+        fan_cannot_help = (
+            not outside_drier
+            or r.fan_speed is None
+            or (r.fan_speed >= s.fan_max and r.fan_at_max_seconds >= FAN_MAX_WAIT)
+        )
+        if emergency:
+            dehum, dehum_note = True, f"Notfall: {r.inside_rh:.0f} % ≥ {s.rh_max + RH_EMERGENCY:.0f} %"
+        elif too_humid_rh and fan_cannot_help:
+            dehum = True
+            dehum_note = "Raumluft nicht trockener" if not outside_drier else "Abluft reicht nicht"
+        elif r.inside_rh < s.rh_max - RH_HOLD:
+            dehum = False
+        else:
+            dehum = r.dehumidifier_on
+            if too_humid_rh and not r.dehumidifier_on:
+                dehum_note = "Strom sparen: erst Abluft"
+    elif r.dehumidifier_on is not None:
         if too_humid_rh or too_humid_vpd:
             dehum = True
         elif r.inside_rh < s.rh_max - RH_HOLD and vpd >= s.vpd_target:
@@ -188,7 +214,9 @@ def decide(r: Readings, s: Settings) -> Decision:
         else:
             dehum = r.dehumidifier_on
     dehum_text = {True: "Entfeuchter an", False: "Entfeuchter aus", None: ""}[dehum]
-    if dehum and not outside_drier and (too_humid_rh or too_humid_vpd):
+    if dehum_note:
+        dehum_text += f" ({dehum_note})"
+    elif dehum and not outside_drier and (too_humid_rh or too_humid_vpd):
         dehum_text += " (Raumluft nicht trockener)"
 
     reason = why + (f" | {dehum_text}" if dehum_text else "")

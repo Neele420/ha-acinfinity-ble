@@ -73,8 +73,32 @@ class RegulationSwitch(RegulationEntity, SwitchEntity, RestoreEntity):
         await self._regulator.async_set_enabled(False)
 
 
+class EnergySavingSwitch(RegulationEntity, SwitchEntity, RestoreEntity):
+    """On (default): the exhaust goes first, the dehumidifier only when needed."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "energy_saving")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self._regulator.energy_saving = not (last and last.state == "off")
+
+    @property
+    def is_on(self) -> bool:
+        return self._regulator.energy_saving
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._regulator.async_set_energy_saving(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._regulator.async_set_energy_saving(False)
+
+
 async def async_setup_switch(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([RegulationSwitch(entry)])
+    async_add_entities([RegulationSwitch(entry), EnergySavingSwitch(entry)])
 
 
 # --- phase select ----------------------------------------------------------

@@ -102,6 +102,9 @@
       },
       "regulation": {
         "name": "Klimaregelung"
+      },
+      "energy_saving": {
+        "name": "Strom sparen"
       }
     },
     "number": {

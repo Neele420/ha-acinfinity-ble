@@ -133,6 +133,42 @@ def test_too_cold_beats_dry_benefit():
     assert d.fan_speed == 2, d
 
 
+def test_saving_fan_first():
+    # 72 % > 70 %, below emergency 75 %, outside drier: only the fan
+    d = c.decide(readings(inside_temp=25, inside_rh=72, inside_co2=900), settings())
+    assert d.fan_speed == 4 and d.dehumidifier_on is None and "erst Abluft" in d.reason, d
+
+
+def test_saving_dehumidifier_after_fan_at_max():
+    r = dict(inside_temp=25, inside_rh=72, inside_co2=900, fan_speed=8)
+    assert c.decide(readings(fan_at_max_seconds=300, **r), settings()).dehumidifier_on is None
+    d = c.decide(readings(fan_at_max_seconds=601, **r), settings())
+    assert d.dehumidifier_on is True and "Abluft reicht nicht" in d.reason, d
+
+
+def test_saving_outside_wetter_uses_dehumidifier():
+    d = c.decide(readings(inside_temp=25, inside_rh=72, outside_temp=24, outside_rh=90, inside_co2=900), settings())
+    assert d.dehumidifier_on is True, d
+
+
+def test_saving_emergency():
+    d = c.decide(readings(inside_temp=25, inside_rh=75.5, inside_co2=900), settings())
+    assert d.dehumidifier_on is True and "Notfall" in d.reason, d
+
+
+def test_saving_low_vpd_alone_never_starts_dehumidifier():
+    # VPD below target but RH under the maximum
+    d = c.decide(readings(inside_temp=24, inside_rh=68, outside_temp=24, outside_rh=90, inside_co2=900), settings())
+    assert d.dehumidifier_on is None, d
+    d = c.decide(readings(inside_temp=24, inside_rh=68, outside_temp=24, outside_rh=90, inside_co2=900), settings(energy_saving=False))
+    assert d.dehumidifier_on is True, d
+
+
+def test_saving_switches_off_below_hold():
+    d = c.decide(readings(inside_temp=25, inside_rh=66, dehumidifier_on=True), settings())
+    assert d.dehumidifier_on is False, d
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
