@@ -152,9 +152,9 @@
           "seedling": "Seedling",
           "cutting": "Cutting",
           "vegetative": "Vegetative",
-          "early_flower": "Early flower",
-          "mid_flower": "Main flower",
-          "late_flower": "Ripening"
+          "early_flower": "Flower week 1–4 (stretch)",
+          "mid_flower": "Flower week 5–7 (bulk)",
+          "late_flower": "Ripening (week 8+)"
         }
       }
     }

@@ -35,12 +35,16 @@ import math
 # other. Condensation is handled by the dew point protection, which allows a
 # less strict rh_max in flower and saves dehumidifier energy.
 PHASES: dict[str, dict[str, float]] = {
+    # Seedling and cutting: no published table, high humidity for rooting.
     "seedling": {"vpd_target": 0.6, "rh_max": 80, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
     "cutting": {"vpd_target": 0.5, "rh_max": 85, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
-    "vegetative": {"vpd_target": 1.0, "rh_max": 70, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "early_flower": {"vpd_target": 1.1, "rh_max": 65, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "mid_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "late_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 18},
+    # The other phases follow common precision-irrigation tables: temperature and
+    # humidity ranges per stage. vpd_target is the LEAF VPD (leaf_offset 1.5) at the
+    # middle of those ranges; nights may fall 2 degC below the day minimum.
+    "vegetative": {"vpd_target": 0.8, "rh_max": 75, "temp_max": 27.5, "temp_min_day": 22, "temp_min_night": 20},
+    "early_flower": {"vpd_target": 0.9, "rh_max": 72, "temp_max": 27.5, "temp_min_day": 25.5, "temp_min_night": 23.5},
+    "mid_flower": {"vpd_target": 0.85, "rh_max": 70, "temp_max": 26.5, "temp_min_day": 24, "temp_min_night": 22},
+    "late_flower": {"vpd_target": 0.9, "rh_max": 60, "temp_max": 22, "temp_min_day": 18.5, "temp_min_night": 16.5},
 }
 DEFAULT_PHASE = "vegetative"
 

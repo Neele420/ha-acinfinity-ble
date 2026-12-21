@@ -13,7 +13,8 @@ _spec.loader.exec_module(c)
 
 def settings(**kw):
     # dew point protection has its own tests below
-    base = dict(c.PHASES["vegetative"], fan_min=0, fan_max=8, co2_min=600, leaf_offset=1.5, dew_protection=False)
+    # fixed scenario limits, independent of the phase defaults
+    base = dict(vpd_target=1.0, rh_max=70, temp_max=28, temp_min_day=23, temp_min_night=19, fan_min=0, fan_max=8, co2_min=600, leaf_offset=1.5, dew_protection=False)
     base.update(kw)
     return c.Settings(**base)
 
@@ -208,8 +209,10 @@ def test_dew_off_keeps_old_behaviour():
 def test_phase_defaults_are_consistent():
     # the humidity a VPD target implies must sit below rh_max, but not far below
     for name, ph in c.PHASES.items():
-        implied = (c.saturation_vapour_pressure(25 - 1.5) - ph["vpd_target"]) / c.saturation_vapour_pressure(25) * 100
+        t = (ph["temp_max"] + ph["temp_min_day"]) / 2
+        implied = (c.saturation_vapour_pressure(t - 1.5) - ph["vpd_target"]) / c.saturation_vapour_pressure(t) * 100
         assert ph["rh_max"] - 12 <= implied <= ph["rh_max"] - 3, (name, round(implied, 1))
+        assert ph["temp_min_night"] <= ph["temp_min_day"] < ph["temp_max"], name
 
 
 if __name__ == "__main__":

@@ -152,9 +152,9 @@
           "seedling": "Keimling",
           "cutting": "Steckling",
           "vegetative": "Wachstum",
-          "early_flower": "Frühe Blüte",
-          "mid_flower": "Hauptblüte",
-          "late_flower": "Reife"
+          "early_flower": "Blüte Woche 1–4 (Stretch)",
+          "mid_flower": "Blüte Woche 5–7 (Masse)",
+          "late_flower": "Reife (ab Woche 8)"
         }
       }
     }

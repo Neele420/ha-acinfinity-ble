@@ -47,7 +47,7 @@ Add it via **Settings → Devices & services → Add integration → AC Infinity
 | Entity | Purpose |
 |---|---|
 | **Climate regulation** switch | off by default. While off, *Regulation reason* shows a preview of what it would do |
-| **Phase** | Seedling, Cutting, Vegetative, Early flower, Main flower, Ripening. Selecting one loads its default limits |
+| **Phase** | Seedling, Cutting, Vegetative, Flower week 1–4 (stretch), Flower week 5–7 (bulk), Ripening (week 8+). Selecting one loads its default limits |
 | Target VPD, maximum humidity, maximum temperature, minimum temperature day/night | limits, editable per space |
 | Exhaust minimum / maximum, CO2 minimum, leaf temperature offset | editable per space |
 | **Energy saving** switch | on by default: the exhaust goes first, see below |
