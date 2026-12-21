@@ -30,13 +30,17 @@ from dataclasses import dataclass, field
 import math
 
 # phase key -> defaults. Users can change every value afterwards.
+# Each VPD target corresponds (at 25 degC, leaf 1.5 degC cooler) to a humidity
+# a few percent below rh_max, so the two settings do not work against each
+# other. Condensation is handled by the dew point protection, which allows a
+# less strict rh_max in flower and saves dehumidifier energy.
 PHASES: dict[str, dict[str, float]] = {
     "seedling": {"vpd_target": 0.6, "rh_max": 80, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
     "cutting": {"vpd_target": 0.5, "rh_max": 85, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 20},
     "vegetative": {"vpd_target": 1.0, "rh_max": 70, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "early_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "mid_flower": {"vpd_target": 1.3, "rh_max": 55, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
-    "late_flower": {"vpd_target": 1.4, "rh_max": 50, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 18},
+    "early_flower": {"vpd_target": 1.1, "rh_max": 65, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
+    "mid_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 28, "temp_min_day": 23, "temp_min_night": 19},
+    "late_flower": {"vpd_target": 1.2, "rh_max": 60, "temp_max": 27, "temp_min_day": 22, "temp_min_night": 18},
 }
 DEFAULT_PHASE = "vegetative"
 

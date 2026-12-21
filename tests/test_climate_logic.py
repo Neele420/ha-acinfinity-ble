@@ -205,6 +205,13 @@ def test_dew_off_keeps_old_behaviour():
     assert "Taupunkt" not in d.reason, d
 
 
+def test_phase_defaults_are_consistent():
+    # the humidity a VPD target implies must sit below rh_max, but not far below
+    for name, ph in c.PHASES.items():
+        implied = (c.saturation_vapour_pressure(25 - 1.5) - ph["vpd_target"]) / c.saturation_vapour_pressure(25) * 100
+        assert ph["rh_max"] - 12 <= implied <= ph["rh_max"] - 3, (name, round(implied, 1))
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
