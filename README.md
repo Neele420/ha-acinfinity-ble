@@ -18,6 +18,11 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 - Frames start with `A5 00` and carry two CRC-16/CCITT-FALSE checksums.
 - **Never write** to the `0xFFFF` (WiFi provisioning) or `0x8018` (firmware OTA) services.
 
+## License
+
+[Hippocratic License 3.0 (HL3-ECO-LAW-MIL-SV)](https://firstdonoharm.dev/version/3/0/eco-law-mil-sv.html), see [`LICENSE.md`](LICENSE.md).
+This is an ethical-source license, **not** an OSI-approved open-source license. Besides the human-rights baseline, it excludes use for ecocide, mass surveillance, military activities and law enforcement.
+
 ## Disclaimer
 
 This is an unofficial project, not affiliated with or endorsed by AC Infinity. Use at your own risk. Wrong commands can change controller settings.
