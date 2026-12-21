@@ -17,6 +17,11 @@ Principles:
   fan goes first: the dehumidifier only starts if the outside air is not drier,
   if the fan has been at its maximum for FAN_MAX_WAIT, or in an emergency
   (RH_EMERGENCY above the humidity maximum). A low VPD alone never starts it.
+- Dew point protection (default on): the space cools towards the outside air
+  temperature when the light goes off (night minimum if no outside sensor).
+  If the inside dew point gets within DEW_MARGIN of it, water could condense
+  on cool surfaces, so this counts like humidity above the maximum. It works
+  ahead of time, without knowing the light schedule.
 """
 
 from __future__ import annotations
@@ -43,6 +48,8 @@ AH_MARGIN = 0.5  # g/m3: outside air must be at least this much drier to help
 TEMP_MARGIN = 0.5  # degC: outside air must be at least this much cooler to help
 CO2_MARGIN = 50.0  # ppm: outside air must have at least this much more CO2
 RH_EMERGENCY = 5.0  # % above rh_max: dehumidifier at once, even when saving energy
+DEW_MARGIN = 2.0  # degC the inside dew point must stay below the coldest expected temperature
+DEW_EMERGENCY = 0.5  # degC: condensation is imminent
 FAN_MAX_WAIT = 600  # s the fan must run at its maximum before the dehumidifier helps (saving)
 
 
@@ -54,6 +61,12 @@ def saturation_vapour_pressure(temp_c: float) -> float:
 def leaf_vpd(temp_c: float, rh: float, leaf_offset: float) -> float:
     """VPD between leaf (air minus offset) and air, kPa."""
     return saturation_vapour_pressure(temp_c - leaf_offset) - saturation_vapour_pressure(temp_c) * rh / 100
+
+
+def dew_point(temp_c: float, rh: float) -> float:
+    """degC (Magnus)."""
+    gamma = math.log(max(rh, 0.1) / 100) + 17.27 * temp_c / (temp_c + 237.3)
+    return 237.3 * gamma / (17.27 - gamma)
 
 
 def absolute_humidity(temp_c: float, rh: float) -> float:
@@ -87,6 +100,7 @@ class Settings:
     co2_min: float = 600
     leaf_offset: float = 1.5
     energy_saving: bool = True
+    dew_protection: bool = True
 
 
 @dataclass
@@ -126,16 +140,28 @@ def decide(r: Readings, s: Settings) -> Decision:
     elif r.inside_temp > s.temp_max:
         hold.append("zu warm, aber Raum nicht kühler")
 
-    # humidity
-    too_humid_rh = r.inside_rh > s.rh_max
+    # dew point: how close to condensation once the space cools down
+    dew = dew_point(r.inside_temp, r.inside_rh)
+    # without the light the space cools towards the outside air, hardly below it
+    cold_ref = r.outside_temp if r.outside_temp is not None else s.temp_min_night
+    dew_limit = cold_ref - DEW_MARGIN
+    dew_risk = s.dew_protection and dew > dew_limit
+    dew_near = s.dew_protection and dew > dew_limit - 1.0
+    dew_emergency = s.dew_protection and dew > cold_ref - DEW_EMERGENCY
+
+    # humidity (above the maximum, or too close to the dew point)
+    too_humid_rh = r.inside_rh > s.rh_max or dew_risk
     too_humid_vpd = vpd < s.vpd_target - VPD_BAND
     if (too_humid_rh or too_humid_vpd) and outside_drier:
-        if too_humid_rh:
+        if dew_risk and r.inside_rh <= s.rh_max:
+            up.append(f"Taupunkt {dew:.1f} °C zu nah an {cold_ref:.1f} °C, Raumluft trockener")
+            hard_up = True
+        elif too_humid_rh:
             up.append(f"Luftfeuchte {r.inside_rh:.0f} % > {s.rh_max:.0f} %, Raumluft trockener")
             hard_up = True
         else:
             up.append(f"VPD {vpd:.2f} < {s.vpd_target:.2f} kPa, Raumluft trockener")
-    elif (r.inside_rh > s.rh_max - RH_HOLD or vpd < s.vpd_target) and outside_drier:
+    elif (r.inside_rh > s.rh_max - RH_HOLD or vpd < s.vpd_target or dew_near) and outside_drier:
         hold.append(f"Feuchte nahe Grenze (VPD {vpd:.2f} kPa)")
 
     # too dry, and the outside air holds more water: fresh air helps
@@ -189,18 +215,23 @@ def decide(r: Readings, s: Settings) -> Decision:
     dehum: bool | None = None
     dehum_note = ""
     if r.dehumidifier_on is not None and s.energy_saving:
-        emergency = r.inside_rh >= s.rh_max + RH_EMERGENCY
+        emergency = r.inside_rh >= s.rh_max + RH_EMERGENCY or dew_emergency
         fan_cannot_help = (
             not outside_drier
             or r.fan_speed is None
             or (r.fan_speed >= s.fan_max and r.fan_at_max_seconds >= FAN_MAX_WAIT)
         )
         if emergency:
-            dehum, dehum_note = True, f"Notfall: {r.inside_rh:.0f} % ≥ {s.rh_max + RH_EMERGENCY:.0f} %"
+            dehum_note = (
+                f"Notfall: Taupunkt {dew:.1f} °C fast bei {cold_ref:.1f} °C"
+                if dew_emergency
+                else f"Notfall: {r.inside_rh:.0f} % ≥ {s.rh_max + RH_EMERGENCY:.0f} %"
+            )
+            dehum = True
         elif too_humid_rh and fan_cannot_help:
             dehum = True
             dehum_note = "Raumluft nicht trockener" if not outside_drier else "Abluft reicht nicht"
-        elif r.inside_rh < s.rh_max - RH_HOLD:
+        elif r.inside_rh < s.rh_max - RH_HOLD and not dew_near:
             dehum = False
         else:
             dehum = r.dehumidifier_on
@@ -209,7 +240,7 @@ def decide(r: Readings, s: Settings) -> Decision:
     elif r.dehumidifier_on is not None:
         if too_humid_rh or too_humid_vpd:
             dehum = True
-        elif r.inside_rh < s.rh_max - RH_HOLD and vpd >= s.vpd_target:
+        elif r.inside_rh < s.rh_max - RH_HOLD and vpd >= s.vpd_target and not dew_near:
             dehum = False
         else:
             dehum = r.dehumidifier_on
@@ -223,6 +254,8 @@ def decide(r: Readings, s: Settings) -> Decision:
     details = {
         "day": day,
         "leaf_vpd": round(vpd, 2),
+        "dew_point": round(dew, 1),
+        "dew_limit": round(dew_limit, 1) if s.dew_protection else None,
         "abs_humidity_inside": round(ah_inside, 2),
         "abs_humidity_outside": round(ah_outside, 2) if ah_outside is not None else None,
         "outside_cooler": outside_cooler,

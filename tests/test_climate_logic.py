@@ -12,7 +12,8 @@ _spec.loader.exec_module(c)
 
 
 def settings(**kw):
-    base = dict(c.PHASES["vegetative"], fan_min=0, fan_max=8, co2_min=600, leaf_offset=1.5)
+    # dew point protection has its own tests below
+    base = dict(c.PHASES["vegetative"], fan_min=0, fan_max=8, co2_min=600, leaf_offset=1.5, dew_protection=False)
     base.update(kw)
     return c.Settings(**base)
 
@@ -167,6 +168,41 @@ def test_saving_low_vpd_alone_never_starts_dehumidifier():
 def test_saving_switches_off_below_hold():
     d = c.decide(readings(inside_temp=25, inside_rh=66, dehumidifier_on=True), settings())
     assert d.dehumidifier_on is False, d
+
+
+def test_dew_point_value():
+    assert abs(c.dew_point(25, 57) - 15.9) < 0.2
+    assert abs(c.dew_point(25, 70) - 19.1) < 0.2
+
+
+def test_dew_risk_below_rh_max_raises_fan():
+    # 25 degC / 66 %: RH under the maximum 70 %, but dew point 18.2 degC > 20 - 2
+    d = c.decide(readings(inside_temp=25, inside_rh=66, outside_temp=20, outside_rh=40, inside_co2=900), settings(dew_protection=True))
+    assert d.fan_speed == 4 and "Taupunkt" in d.reason, d
+    assert d.dehumidifier_on is None  # saving: fan first
+
+
+def test_dew_risk_outside_wetter_starts_dehumidifier():
+    # outside 20 degC / 95 % holds more water than inside 25 degC / 66 %? no: 16.4 vs 15.2 g/m3 -> yes
+    d = c.decide(readings(inside_temp=25, inside_rh=66, outside_temp=20, outside_rh=95, inside_co2=900), settings(dew_protection=True))
+    assert d.dehumidifier_on is True, d
+
+
+def test_dew_emergency():
+    # dew point 19.6 degC > 20 - 0.5
+    d = c.decide(readings(inside_temp=25, inside_rh=72, outside_temp=20, outside_rh=40, inside_co2=900),
+                 settings(dew_protection=True, rh_max=80))
+    assert d.dehumidifier_on is True and "Taupunkt" in d.reason, d
+
+
+def test_dew_safe_when_outside_warm():
+    d = c.decide(readings(inside_temp=25, inside_rh=66, outside_temp=24, outside_rh=40, inside_co2=900), settings(dew_protection=True))
+    assert "Taupunkt" not in d.reason, d
+
+
+def test_dew_off_keeps_old_behaviour():
+    d = c.decide(readings(inside_temp=25, inside_rh=66, outside_temp=20, outside_rh=40, inside_co2=900), settings())
+    assert "Taupunkt" not in d.reason, d
 
 
 if __name__ == "__main__":

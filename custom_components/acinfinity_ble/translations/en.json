@@ -94,6 +94,9 @@
       },
       "reason": {
         "name": "Regulation reason"
+      },
+      "dew_point": {
+        "name": "Dew point"
       }
     },
     "switch": {
@@ -105,6 +108,9 @@
       },
       "energy_saving": {
         "name": "Energy saving"
+      },
+      "dew_protection": {
+        "name": "Dew point protection"
       }
     },
     "number": {

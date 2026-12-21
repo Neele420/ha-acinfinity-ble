@@ -53,6 +53,7 @@ class Regulator:
         self.config = config
         self.enabled = False
         self.energy_saving = True
+        self.dew_protection = True
         self._fan_at_max_since: float | None = None
         self.phase = DEFAULT_PHASE
         self.values: dict[str, float] = {**PHASES[DEFAULT_PHASE], **GENERAL_DEFAULTS}
@@ -102,6 +103,10 @@ class Regulator:
     def set_value(self, key: str, value: float) -> None:
         self.values[key] = value
         self._notify()
+
+    async def async_set_flag(self, name: str, value: bool) -> None:
+        setattr(self, name, value)
+        await self.async_run()
 
     async def async_set_energy_saving(self, saving: bool) -> None:
         self.energy_saving = saving
@@ -195,6 +200,7 @@ class Regulator:
             co2_min=v["co2_min"],
             leaf_offset=v["leaf_offset"],
             energy_saving=self.energy_saving,
+            dew_protection=self.dew_protection,
         )
 
     # -- cycle -------------------------------------------------------------

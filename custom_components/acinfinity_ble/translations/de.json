@@ -94,6 +94,9 @@
       },
       "reason": {
         "name": "Regelgrund"
+      },
+      "dew_point": {
+        "name": "Taupunkt"
       }
     },
     "switch": {
@@ -105,6 +108,9 @@
       },
       "energy_saving": {
         "name": "Strom sparen"
+      },
+      "dew_protection": {
+        "name": "Taupunkt-Schutz"
       }
     },
     "number": {

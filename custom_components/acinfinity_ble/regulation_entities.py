@@ -97,8 +97,52 @@ class EnergySavingSwitch(RegulationEntity, SwitchEntity, RestoreEntity):
         await self._regulator.async_set_energy_saving(False)
 
 
+class DewProtectionSwitch(RegulationEntity, SwitchEntity, RestoreEntity):
+    """On (default): keep the dew point away from the coldest expected temperature."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "dew_protection")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self._regulator.dew_protection = not (last and last.state == "off")
+
+    @property
+    def is_on(self) -> bool:
+        return self._regulator.dew_protection
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._regulator.async_set_flag("dew_protection", True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._regulator.async_set_flag("dew_protection", False)
+
+
+class DewPointSensor(RegulationEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "dew_point")
+
+    @property
+    def native_value(self) -> float | None:
+        d = self._regulator.decision
+        return d.details.get("dew_point") if d else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self._regulator.decision
+        return {"limit": d.details.get("dew_limit")} if d else {}
+
+
 async def async_setup_switch(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([RegulationSwitch(entry), EnergySavingSwitch(entry)])
+    async_add_entities([RegulationSwitch(entry), EnergySavingSwitch(entry), DewProtectionSwitch(entry)])
 
 
 # --- phase select ----------------------------------------------------------
@@ -239,4 +283,4 @@ class ReasonSensor(RegulationEntity, SensorEntity):
 
 
 async def async_setup_sensor(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([LeafVpdSensor(entry), ReasonSensor(entry)])
+    async_add_entities([LeafVpdSensor(entry), ReasonSensor(entry), DewPointSensor(entry)])
