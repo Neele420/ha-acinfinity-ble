@@ -2,7 +2,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.2.2. One kind of write: the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
+> **Status: v0.2.3. One kind of write: the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.

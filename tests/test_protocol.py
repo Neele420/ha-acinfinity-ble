@@ -79,8 +79,8 @@ def test_status() -> None:
     assert len(STATUS) == 147
     values = p.parse_status(STATUS, 8)
     assert values == {
-        "controller_temperature": 22.40, "controller_humidity": 61.50, "controller_vpd": 0.73,
-        "probe_temperature": 19.70, "probe_humidity": 60.90, "probe_vpd": 0.89,
+        "probe_temperature": 22.40, "probe_humidity": 61.50, "probe_vpd": 0.73,
+        "controller_temperature": 19.70, "controller_humidity": 60.90, "controller_vpd": 0.89,
         "sensor_11": 762, "sensor_12": 501,
     }, values
     assert p.parse_status(STATUS, 4) is None  # wrong port count must not yield garbage

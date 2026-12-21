@@ -220,15 +220,17 @@ STATUS_HEADER_LEN = 35
 STATUS_PORT_LEN = 10
 STATUS_SENSOR_LEN = 4
 
-# id -> (key, divisor). Ids 1-3 match the controller, 5-7 the probe
-# (compared against a reference sensor). 11 and 12 are not identified yet.
+# id -> (key, divisor). Ids 1-3 are the external probe, 5-7 the sensor built
+# into the controller (checked by placing them in different climates and
+# comparing with a reference sensor and the vendor's cloud values).
+# 11 and 12 are not identified yet.
 STATUS_SENSORS: dict[int, tuple[str, int]] = {
-    1: ("controller_temperature", 100),
-    2: ("controller_humidity", 100),
-    3: ("controller_vpd", 100),
-    5: ("probe_temperature", 100),
-    6: ("probe_humidity", 100),
-    7: ("probe_vpd", 100),
+    1: ("probe_temperature", 100),
+    2: ("probe_humidity", 100),
+    3: ("probe_vpd", 100),
+    5: ("controller_temperature", 100),
+    6: ("controller_humidity", 100),
+    7: ("controller_vpd", 100),
     11: ("sensor_11", 1),
     12: ("sensor_12", 1),
 }

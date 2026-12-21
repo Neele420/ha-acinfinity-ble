@@ -218,8 +218,10 @@ a5 1d | 00 0f | 61 40 | d5 f7 | 00 01 | 10 01 07 | 20 01 01 | 04 05 01 00 00 00 
 
 | Sensor-ID | Bedeutung | Teiler |
 |---|---|---|
-| 1 / 2 / 3 | Controller: Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
-| 5 / 6 / 7 | Sonde: Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
+| 1 / 2 / 3 | Sonde (extern): Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
+| 5 / 6 / 7 | Controller (eingebaut): Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
 | 11, 12 | unbekannt (11 vielleicht CO2 in ppm) | – |
 
 Im Port-Block von Port 1 (Schedule) zählt ein 16-Bit-Wert sekündlich herunter. Vermutlich ist das die Restzeit bis zum nächsten Schaltpunkt. ⚠️ Noch nicht bestätigt.
+
+Hinweis: In v0.1.1–v0.2.2 waren Sonde und Controller vertauscht. Die Temperatur in der Werbung (Bytes 14–15) entspricht ID 1, also der Sonde.
