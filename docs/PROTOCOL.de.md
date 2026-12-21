@@ -196,3 +196,30 @@ Die Fragen 2–5 klärt am besten ein **HCI Snoop Log**: in den Android-Entwickl
 | Gerätetyp-Prüfungen | `com/eternal/base/protocol/a.java` |
 | GATT-UUIDs | `com/eternal/base/data/ble/v.java`, `w.java`, `y.java` |
 | Typnummern in der Integration | `dalinicus/homeassistant-acinfinity`, `const.py` → `ControllerType` |
+
+
+## 10. Am echten Gerät bestätigt: Antworten und Statuspakete (CTR89Q, Firmware 12.8.26)
+
+**Antwort auf eine Leseanfrage** (Modus-Daten von Port 1):
+
+```
+a5 1d | 00 0f | 61 40 | d5 f7 | 00 01 | 10 01 07 | 20 01 01 | 04 05 01 00 00 00 00 | ff 01 | 36 69
+```
+
+- Beide Prüfsummen stimmen, die Sequenznummer ist die der Anfrage.
+- **Byte 1 ist `1d`, nicht `00`.** Es ist vermutlich ein Flag. Empfänger sollten nur auf `a5` prüfen.
+- **Die Blöcke in Antworten haben eine 1 Byte lange Längenangabe**: `<ID> <Länge> <Daten>`. Beispiel: `10 01 07` bedeutet Modus 7 = Schedule.
+
+**Statuspakete:** Solange eine Verbindung besteht, sendet der Controller etwa jede Sekunde über `…1002` ein Paket, das mit `1e ff 02 09` beginnt (147 Bytes bei 8 Ports):
+
+```
+35 Bytes Kopf | 10 Bytes je Port | je Sensor 4 Bytes: <ID> <Flags> <Wert Hi> <Wert Lo>
+```
+
+| Sensor-ID | Bedeutung | Teiler |
+|---|---|---|
+| 1 / 2 / 3 | Controller: Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
+| 5 / 6 / 7 | Sonde: Temperatur °C / Luftfeuchte % / VPD kPa | 100 |
+| 11, 12 | unbekannt (11 vielleicht CO2 in ppm) | – |
+
+Im Port-Block von Port 1 (Schedule) zählt ein 16-Bit-Wert sekündlich herunter. Vermutlich ist das die Restzeit bis zum nächsten Schaltpunkt. ⚠️ Noch nicht bestätigt.

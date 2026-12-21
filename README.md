@@ -2,7 +2,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.1, read-only.**
+> **Status: v0.1.1, read-only.**
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -21,6 +21,9 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 | Temperature (BLE), Humidity (BLE) | advertisement bytes 14–17 (**unverified** decoding) |
 | Advertisement raw data, flags, protocol version, port count | advertisement (diagnostic) |
 | `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
+| **Keep connected** switch | keeps the GATT connection open (default on). Switch it off if the AC Infinity app needs to connect via Bluetooth |
+| Controller / probe temperature, humidity, VPD | status packets pushed about once a second while connected |
+| Sensor 11, Sensor 12, status raw data | status packets, not identified yet (diagnostic) |
 
 ## Goals
 

@@ -37,6 +37,38 @@
       },
       "port_count": {
         "name": "Anzahl Ports"
+      },
+      "controller_temperature": {
+        "name": "Controller Temperatur"
+      },
+      "controller_humidity": {
+        "name": "Controller Luftfeuchtigkeit"
+      },
+      "controller_vpd": {
+        "name": "Controller VPD"
+      },
+      "probe_temperature": {
+        "name": "Sonde Temperatur"
+      },
+      "probe_humidity": {
+        "name": "Sonde Luftfeuchtigkeit"
+      },
+      "probe_vpd": {
+        "name": "Sonde VPD"
+      },
+      "sensor_11": {
+        "name": "Sensor 11 (unbekannt)"
+      },
+      "sensor_12": {
+        "name": "Sensor 12 (unbekannt)"
+      },
+      "status_raw": {
+        "name": "Statusdaten roh"
+      }
+    },
+    "switch": {
+      "keep_connected": {
+        "name": "Verbindung halten"
       }
     }
   },

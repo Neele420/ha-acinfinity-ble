@@ -14,7 +14,8 @@ SERVICE_UUID = "70d51000-2c7f-4e75-ae8a-d758951ce4e0"
 WRITE_UUID = "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
 NOTIFY_UUID = "70d51002-2c7f-4e75-ae8a-d758951ce4e0"
 
-FRAME_MAGIC = b"\xa5\x00"
+FRAME_MAGIC = b"\xa5\x00"  # requests use A5 00; responses were seen with A5 1D
+FRAME_START = 0xA5
 HEADER_LEN = 8  # magic(2) + payload length(2) + sequence(2) + header crc(2)
 FRAME_OVERHEAD = 12  # header(8) + reserved(1) + command(1) + body crc(2)
 
@@ -99,6 +100,7 @@ class Frame:
     """A received frame."""
 
     sequence: int
+    flags: int
     command: int
     payload: bytes
     header_crc_ok: bool
@@ -108,8 +110,8 @@ class Frame:
 
 def parse_frame(raw: bytes) -> Frame:
     """Parse a complete frame, checking both checksums."""
-    if raw[:2] != FRAME_MAGIC:
-        raise ValueError("frame does not start with A5 00")
+    if not raw or raw[0] != FRAME_START:
+        raise ValueError("frame does not start with A5")
     total = expected_frame_length(raw)
     if total is None or len(raw) < total:
         raise ValueError("incomplete frame")
@@ -117,6 +119,7 @@ def parse_frame(raw: bytes) -> Frame:
     payload_len = total - FRAME_OVERHEAD
     return Frame(
         sequence=int.from_bytes(raw[4:6], "big"),
+        flags=raw[1],
         command=raw[9],
         payload=raw[10 : 10 + payload_len],
         header_crc_ok=crc16(raw[0:6]) == raw[6:8],
@@ -125,19 +128,21 @@ def parse_frame(raw: bytes) -> Frame:
     )
 
 
-def parse_tlv(payload: bytes) -> list[dict]:
-    """Split a response payload into <id><len hi><len lo><data> blocks.
+def parse_tlv(payload: bytes, length_bytes: int = 1) -> list[dict]:
+    """Split a response payload into <id><len><data> blocks.
 
-    Stops at the trailing FF <port> marker or at anything that does not fit.
+    Read responses from a CTR89Q use a 1 byte length (verified); write
+    requests in the app use 2 bytes. Stops at the trailing FF <port> marker.
     """
     blocks: list[dict] = []
     i = 0
-    while i + 3 <= len(payload):
+    head = 1 + length_bytes
+    while i + head <= len(payload):
         param_id = payload[i]
         if param_id == PARAM_END:
             break
-        length = int.from_bytes(payload[i + 1 : i + 3], "big")
-        data = payload[i + 3 : i + 3 + length]
+        length = int.from_bytes(payload[i + 1 : i + head], "big")
+        data = payload[i + head : i + head + length]
         if len(data) != length:
             blocks.append({"id": param_id, "length": length, "data": data.hex(" "), "truncated": True})
             break
@@ -149,7 +154,7 @@ def parse_tlv(payload: bytes) -> list[dict]:
             block["on_byte_high_nibble"] = data[0] >> 4
             block["on_byte_low_nibble"] = data[0] & 0x0F
         blocks.append(block)
-        i += 3 + length
+        i += head + length
     return blocks
 
 
@@ -196,3 +201,53 @@ def parse_advertisement(data: bytes) -> Advertisement | None:
 def device_type_name(device_type: int) -> str:
     """Human readable model name."""
     return DEVICE_TYPES.get(device_type, f"UIS device type {device_type}")
+
+
+# --- Status push -----------------------------------------------------------
+# While connected, the controller sends a packet starting with 1E FF 02 09
+# about once a second. Layout (observed on a CTR89Q, 8 ports):
+#   35 byte header | 10 bytes per port | 4 bytes per sensor
+#   sensor = <id> <flags> <value hi> <value lo>
+
+STATUS_PREFIX = bytes.fromhex("1eff0209")
+STATUS_HEADER_LEN = 35
+STATUS_PORT_LEN = 10
+STATUS_SENSOR_LEN = 4
+
+# id -> (key, divisor). Ids 1-3 match the controller, 5-7 the probe
+# (compared against a reference sensor). 11 and 12 are not identified yet.
+STATUS_SENSORS: dict[int, tuple[str, int]] = {
+    1: ("controller_temperature", 100),
+    2: ("controller_humidity", 100),
+    3: ("controller_vpd", 100),
+    5: ("probe_temperature", 100),
+    6: ("probe_humidity", 100),
+    7: ("probe_vpd", 100),
+    11: ("sensor_11", 1),
+    12: ("sensor_12", 1),
+}
+
+
+def is_status_packet(data: bytes) -> bool:
+    return data[:4] == STATUS_PREFIX
+
+
+def parse_status(data: bytes, port_count: int = 8) -> dict[str, float] | None:
+    """Return sensor values keyed as in STATUS_SENSORS, or None if the layout does not fit."""
+    if not is_status_packet(data):
+        return None
+    start = STATUS_HEADER_LEN + STATUS_PORT_LEN * port_count
+    tail = data[start:]
+    if not tail or len(tail) % STATUS_SENSOR_LEN:
+        return None
+    ids = [tail[i] for i in range(0, len(tail), STATUS_SENSOR_LEN)]
+    if ids != sorted(set(ids)):
+        return None  # ids must be unique and ascending, otherwise the offset is wrong
+    values: dict[str, float] = {}
+    for i in range(0, len(tail), STATUS_SENSOR_LEN):
+        sensor_id = tail[i]
+        raw = int.from_bytes(tail[i + 2 : i + 4], "big")
+        if sensor_id in STATUS_SENSORS:
+            key, divisor = STATUS_SENSORS[sensor_id]
+            values[key] = raw / divisor if divisor != 1 else raw
+    return values

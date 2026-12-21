@@ -35,7 +35,7 @@ def test_frame_roundtrip() -> None:
 
 
 def test_tlv() -> None:
-    blocks = p.parse_tlv(bytes.fromhex("10 00 01 02 12 00 01 45 ff 01".replace(" ", "")))
+    blocks = p.parse_tlv(bytes.fromhex("10 00 01 02 12 00 01 45 ff 01".replace(" ", "")), length_bytes=2)
     assert blocks[0]["mode"] == "on"
     assert blocks[1]["on_byte_high_nibble"] == 4 and blocks[1]["on_byte_low_nibble"] == 5
 
@@ -56,6 +56,35 @@ def test_rejects_bad_input() -> None:
         except ValueError:
             continue
         raise AssertionError(f"accepted {bad}")
+
+# Real answer of a CTR89Q to the port 1 read request above (seq 0x6140).
+RESPONSE = bytes.fromhex("a51d000f6140d5f700011001072001010405010000000" "0ff013669")
+STATUS = bytes.fromhex(
+    "1eff02090d8d018805000091040000000000000000000000000000ffff000001f000000190ffff00120700a67113ecffff00"
+    "1202f00000ffffffff000001f00000ffffffff000001f00000ffffffff000001f00000ffffffff000001f00000ffffffff00"
+    "0001f00000ffffffff000001f0000001e208c0026218060362004905e707b2066717ca076700590b2102fa0c4101f5"
+)
+
+
+def test_real_response() -> None:
+    frame = p.parse_frame(RESPONSE)
+    assert frame.header_crc_ok and frame.body_crc_ok
+    assert frame.sequence == 0x6140 and frame.flags == 0x1D and frame.command == 1
+    blocks = p.parse_tlv(frame.payload)
+    assert [b["id"] for b in blocks] == [0x10, 0x20, 0x04]
+    assert blocks[0]["mode"] == "schedule"
+
+
+def test_status() -> None:
+    assert len(STATUS) == 147
+    values = p.parse_status(STATUS, 8)
+    assert values == {
+        "controller_temperature": 22.40, "controller_humidity": 61.50, "controller_vpd": 0.73,
+        "probe_temperature": 19.70, "probe_humidity": 60.90, "probe_vpd": 0.89,
+        "sensor_11": 762, "sensor_12": 501,
+    }, values
+    assert p.parse_status(STATUS, 4) is None  # wrong port count must not yield garbage
+    assert p.parse_status(RESPONSE) is None
 
 
 if __name__ == "__main__":

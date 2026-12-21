@@ -39,7 +39,7 @@ from .protocol import DEFAULT_READ_IDS, Advertisement, MANUFACTURER_ID, parse_ad
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -64,9 +64,6 @@ READ_PORT_SCHEMA = vol.Schema(
 )
 
 
-def _parse_service_info(service_info) -> Advertisement | None:
-    data = service_info.manufacturer_data.get(MANUFACTURER_ID)
-    return parse_advertisement(data) if data else None
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -100,6 +97,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> bool:
     """Set up a controller from a config entry."""
     address: str = entry.unique_id
+    connection = ACInfinityConnection(hass, address)
+
+    def _parse_service_info(service_info) -> Advertisement | None:
+        data = service_info.manufacturer_data.get(MANUFACTURER_ID)
+        adv = parse_advertisement(data) if data else None
+        if adv is not None and adv.port_count:
+            connection.port_count = adv.port_count
+        return adv
+
     coordinator = PassiveBluetoothProcessorCoordinator(
         hass,
         _LOGGER,
@@ -107,7 +113,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -
         mode=BluetoothScanningMode.PASSIVE,
         update_method=_parse_service_info,
     )
-    entry.runtime_data = ACInfinityData(coordinator, ACInfinityConnection(hass, address))
+    entry.runtime_data = ACInfinityData(coordinator, connection)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Start only after the platforms registered their processors.
     entry.async_on_unload(coordinator.async_start())
@@ -116,4 +122,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.connection.async_shutdown()
+    return unloaded
