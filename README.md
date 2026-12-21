@@ -20,8 +20,8 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 
 ## License
 
-[Hippocratic License 3.0 (HL3-ECO-LAW-MIL-SV)](https://firstdonoharm.dev/version/3/0/eco-law-mil-sv.html), see [`LICENSE.md`](LICENSE.md).
-This is an ethical-source license, **not** an OSI-approved open-source license. Besides the human-rights baseline, it excludes use for ecocide, mass surveillance, military activities and law enforcement.
+[Hippocratic License 3.0 (HL3-ECO-EXTR-FFD-LAW-MIL-SV)](https://firstdonoharm.dev/version/3/0/eco-extr-ffd-law-mil-sv.html), see [`LICENSE.md`](LICENSE.md).
+This is an ethical-source license, **not** an OSI-approved open-source license. Besides the human-rights baseline, it excludes use for ecocide, by extractive industries and companies on the Carbon Underground 200 list (fossil fuels), for mass surveillance, military activities and law enforcement.
 
 ## Disclaimer
 
