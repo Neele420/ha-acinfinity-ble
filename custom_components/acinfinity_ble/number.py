@@ -57,11 +57,17 @@ class ACInfinityFanSpeed(NumberEntity):
         self._attr_device_info = DeviceInfo(connections={(CONNECTION_BLUETOOTH, address)})
         self._attr_native_value = None
         self._last_available = False
+        self._refresh_pending = False
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._connection.async_add_listener(self._connection_changed))
+        self._connection_changed()
 
     def _connection_changed(self) -> None:
+        # read right away once connected instead of waiting for the next poll
+        if self._connection.connected and self._attr_native_value is None and not self._refresh_pending:
+            self._refresh_pending = True
+            self.async_schedule_update_ha_state(True)
         # write state only when availability flips, not on every status packet
         if self.available != self._last_available:
             self._last_available = self.available
@@ -72,6 +78,7 @@ class ACInfinityFanSpeed(NumberEntity):
         return self._connection.connected and self._attr_native_value is not None
 
     async def async_update(self) -> None:
+        self._refresh_pending = False
         if not self._connection.connected:
             return
         try:

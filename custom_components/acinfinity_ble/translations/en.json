@@ -73,7 +73,7 @@
     },
     "number": {
       "fan_speed": {
-        "name": "Port {port} fan speed"
+        "name": "Port {port} speed"
       }
     }
   },

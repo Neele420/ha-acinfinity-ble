@@ -73,7 +73,7 @@
     },
     "number": {
       "fan_speed": {
-        "name": "Port {port} Lüfterstufe"
+        "name": "Port {port} Stufe"
       }
     }
   },
