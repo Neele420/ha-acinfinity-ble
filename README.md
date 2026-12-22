@@ -1,8 +1,10 @@
 # AC Infinity BLE for Home Assistant
 
 [![Release](https://img.shields.io/github/v/release/Neele420/ha-acinfinity-ble?label=release)](https://github.com/Neele420/ha-acinfinity-ble/releases)
-[![CI](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/ci.yml)
-[![HACS](https://img.shields.io/badge/HACS-custom-orange)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Tests](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/tests.yml/badge.svg)](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/tests.yml)
+[![Hassfest](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/hassfest.yml)
+[![HACS](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/hacs.yml/badge.svg)](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/hacs.yml)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
 [![License: HL3](https://img.shields.io/badge/license-Hippocratic%203.0-blue)](LICENSE.md)
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
