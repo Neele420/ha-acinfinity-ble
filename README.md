@@ -19,14 +19,15 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 | Entity / action | Source |
 |---|---|
 | Temperature (BLE), Humidity (BLE) | advertisement bytes 14–17 (**unverified** decoding) |
-| Advertisement raw data, flags, protocol version, port count | advertisement (diagnostic) |
+| Advertisement raw data, flags, protocol version, port count | advertisement (diagnostic); the raw data sensor is **disabled by default** |
 | **Port N speed** (number, slider 0–10) | one per port, **disabled by default**: enable the ports that drive a fan, and rename them in Home Assistant (the controller does not store the port names set in the app). Read every minute while *Keep connected* is on, written via `set_fan_speed` logic |
 | `acinfinity_ble.set_fan_speed` | one of two writes: reads the On byte of a port, changes only the speed (0–10), writes it back and reads it again to verify. Fails with an error if the read-back does not match |
 | `acinfinity_ble.set_port_mode` | the second write: switches a port to **Off, On or Schedule** only. The stored settings of every mode (speed, schedule times) are not written. Reads the mode before and after and fails if it did not change |
 | `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
 | **Keep connected** switch | keeps the GATT connection open (default on). Switch it off if the AC Infinity app needs to connect via Bluetooth |
 | Controller / probe temperature, humidity, VPD | status packets pushed about once a second while connected |
-| CO2, light level, status raw data | status packets of an attached CO2/light sensor; raw data is diagnostic |
+| CO2, light level, status raw data | status packets of an attached CO2/light sensor. The status raw data sensor is diagnostic and **disabled by default**: it contains a counter that changes every second and would fill the recorder database |
+| Diagnostics download | *Settings → Devices & services → AC Infinity BLE → ⋮ → Download diagnostics*: last advertisement and status raw data (without the MAC address), decoded status values, connection state |
 
 ## Goals
 

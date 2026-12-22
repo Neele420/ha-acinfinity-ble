@@ -185,6 +185,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ACInfinityConfigEntry) -
     def _parse_service_info(service_info) -> Advertisement | None:
         data = service_info.manufacturer_data.get(MANUFACTURER_ID)
         adv = parse_advertisement(data) if data else None
+        if adv is not None:
+            # without the MAC bytes, for the diagnostics download
+            connection.adv_raw = adv.raw[6:].hex(" ")
         if adv is not None and adv.port_count:
             connection.port_count = adv.port_count
         return adv

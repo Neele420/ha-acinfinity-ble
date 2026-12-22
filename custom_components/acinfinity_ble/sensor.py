@@ -42,10 +42,12 @@ DESCRIPTIONS: dict[str, SensorEntityDescription] = {
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
     ),
+    # Raw data changes with every packet: off by default, also in the diagnostics download.
     "raw": SensorEntityDescription(
         key="raw",
         translation_key="raw",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
     "flags": SensorEntityDescription(
         key="flags",
@@ -169,6 +171,8 @@ STATUS_DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
     ),
     SensorEntityDescription(
         key="status_raw", translation_key="status_raw", entity_category=EntityCategory.DIAGNOSTIC,
+        # contains a counter that changes every second: off by default, also in the diagnostics download
+        entity_registry_enabled_default=False,
     ),
 )
 

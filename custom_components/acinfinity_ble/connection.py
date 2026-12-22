@@ -66,6 +66,7 @@ class ACInfinityConnection:
         self.status: dict[str, float] = {}
         self.status_raw: str | None = None
         self.status_time: float = 0.0
+        self.adv_raw: str | None = None
         self.port_count = 8
 
     # -- listeners -------------------------------------------------------
