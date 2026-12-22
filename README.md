@@ -1,8 +1,13 @@
 # AC Infinity BLE for Home Assistant
 
+[![Release](https://img.shields.io/github/v/release/Neele420/ha-acinfinity-ble?label=release)](https://github.com/Neele420/ha-acinfinity-ble/releases)
+[![CI](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/Neele420/ha-acinfinity-ble/actions/workflows/ci.yml)
+[![HACS](https://img.shields.io/badge/HACS-custom-orange)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![License: HL3](https://img.shields.io/badge/license-Hippocratic%203.0-blue)](LICENSE.md)
+
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.3.3. Adds a climate regulation. The only controller write is still the fan speed of a port's On setting.** Nothing else is ever written (no mode, schedule, WiFi, reset or firmware commands).
+> **Status: v0.3.7. Two controller writes only: the fan speed of a port's On setting (`set_fan_speed`) and switching a port to Off, On or Schedule (`set_port_mode`).** Nothing else is ever written (no schedule times, WiFi, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
