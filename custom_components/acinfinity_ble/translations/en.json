@@ -108,6 +108,15 @@
       },
       "led_level_now": {
         "name": "LED level now"
+      },
+      "port_level_now": {
+        "name": "Port {port} level now"
+      },
+      "port_level_now_led": {
+        "name": "Port {port} (LED) level now"
+      },
+      "port_level_now_fan": {
+        "name": "Port {port} (fan) level now"
       }
     },
     "switch": {

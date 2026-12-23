@@ -374,7 +374,7 @@ class Regulator:
             await self.async_read_light()
         if connection.connected:
             try:
-                level = await connection.async_read_level_now(self.light_port)
+                level = (await connection.async_read_ports()).get(self.light_port, {}).get("level")
             except Exception:  # noqa: BLE001
                 level = None
             if level != self.led_level_now:

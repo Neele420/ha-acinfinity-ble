@@ -33,6 +33,12 @@ CMD_WRITE = 0x03
 # Verified on a CTR89Q: LED port 01 90 09 ... at level 9, fan port 13 ec 06 ...
 # while the fan ran at 6. The app reads the same value as "fan" (x12.parseF_TFP).
 PARAM_PORT_STATE = 0x03
+# Block 0x07 lists every port: <port> <type hi> <type lo> <level now> 00 00 00.
+# Type ff ff is an empty port.
+PARAM_PORTS = 0x07
+PORT_EMPTY = 0xFFFF
+# Device types seen on the ports of a CTR89Q (kind used for entity names).
+PORT_DEVICE_KINDS: dict[int, str] = {0x0190: "led", 0x13EC: "fan"}
 PARAM_MODE = 0x10
 PARAM_ON = 0x12
 PARAM_SCHEDULE = 0x17
@@ -348,6 +354,16 @@ def port_level_now(data: bytes) -> int | None:
     if len(data) < 3 or not 0 <= data[2] <= MAX_SPEED:
         return None
     return data[2]
+
+
+def parse_ports(data: bytes) -> dict[int, dict[str, int]]:
+    """Block 0x07: {port: {"type": code, "level": level now}}, malformed entries skipped."""
+    ports: dict[int, dict[str, int]] = {}
+    for i in range(0, len(data) - 6, 7):
+        port, type_code, level = data[i], int.from_bytes(data[i + 1 : i + 3], "big"), data[i + 3]
+        if 1 <= port <= 16 and 0 <= level <= MAX_SPEED:
+            ports[port] = {"type": type_code, "level": level}
+    return ports
 
 
 def find_block(blocks: list[dict], param_id: int) -> bytes | None:

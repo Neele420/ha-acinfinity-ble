@@ -177,3 +177,15 @@ def test_port_level_now():
     assert p.port_level_now(bytes.fromhex("ffff00000000")) == 0
     assert p.port_level_now(bytes.fromhex("0190")) is None
     assert p.port_level_now(bytes.fromhex("0190ff000000")) is None
+
+
+def test_parse_ports():
+    data = bytes.fromhex(
+        "01019009000000" "0213ec06000000" "03ffff00000000" "04ffff00000000"
+        "05ffff00000000" "06ffff00000000" "07ffff00000000" "08ffff00000000"
+    )
+    ports = p.parse_ports(data)
+    assert ports[1] == {"type": 0x0190, "level": 9} and ports[2] == {"type": 0x13EC, "level": 6}
+    assert ports[3]["type"] == p.PORT_EMPTY and len(ports) == 8
+    assert p.PORT_DEVICE_KINDS[ports[1]["type"]] == "led" and p.PORT_DEVICE_KINDS[ports[2]["type"]] == "fan"
+    assert p.parse_ports(bytes.fromhex("0101900f000000")) == {}  # level 15 invalid

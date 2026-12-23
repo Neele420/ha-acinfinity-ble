@@ -28,6 +28,7 @@ from .protocol import (
     PARAM_MODE,
     PARAM_ON,
     PARAM_PORT_STATE,
+    PARAM_PORTS,
     PARAM_SCHEDULE,
     PORT_MODES,
     WRITE_UUID,
@@ -42,6 +43,7 @@ from .protocol import (
     on_byte_auto_level,
     on_byte_speed,
     parse_frame,
+    parse_ports,
     port_level_now,
     parse_schedule,
     parse_status,
@@ -73,6 +75,8 @@ class ACInfinityConnection:
         self.status: dict[str, float] = {}
         self.status_raw: str | None = None
         self.status_time: float = 0.0
+        self.ports: dict[int, dict[str, int]] = {}
+        self.ports_time: float = 0.0
         self.adv_raw: str | None = None
         self.port_count = 8
 
@@ -411,6 +415,20 @@ class ACInfinityConnection:
             "off": times[1] if times else None,
             "raw": sched.hex(" ") if sched is not None else None,
         }
+
+    async def async_read_ports(self, max_age: float = 50) -> dict[int, dict[str, int]]:
+        """Type and current level of every port (block 0x07), at most one read per `max_age` seconds."""
+        if self.ports and time.monotonic() - self.ports_time < max_age:
+            return self.ports
+        result = await self.async_read(1, [PARAM_PORTS])
+        if "error" in result or not (result.get("header_crc_ok") and result.get("body_crc_ok")):
+            raise RuntimeError(f"could not read the ports: {result}")
+        block = find_block(result["blocks"], PARAM_PORTS)
+        if block is None:
+            raise RuntimeError(f"no port list in answer: {result['blocks']}")
+        self.ports = parse_ports(block)
+        self.ports_time = time.monotonic()
+        return self.ports
 
     async def async_read_level_now(self, port: int) -> int | None:
         """Level `port` outputs right now (block 0x03)."""

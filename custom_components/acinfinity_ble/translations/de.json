@@ -108,6 +108,15 @@
       },
       "led_level_now": {
         "name": "LED-Stufe aktuell"
+      },
+      "port_level_now": {
+        "name": "Port {port} Stufe aktuell"
+      },
+      "port_level_now_led": {
+        "name": "Port {port} (LED) Stufe aktuell"
+      },
+      "port_level_now_fan": {
+        "name": "Port {port} (Lüfter) Stufe aktuell"
       }
     },
     "switch": {

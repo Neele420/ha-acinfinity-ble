@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import time
 
 from homeassistant.components.bluetooth.passive_update_processor import (
@@ -17,13 +18,14 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPressure, UnitOfRatio, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ACInfinityConfigEntry
-from .const import MANUFACTURER, STATUS_STALE_AFTER
-from .protocol import Advertisement, device_type_name
+from .const import DOMAIN, MANUFACTURER, STATUS_STALE_AFTER
+from .protocol import PORT_DEVICE_KINDS, PORT_EMPTY, Advertisement, device_type_name
 
 DESCRIPTIONS: dict[str, SensorEntityDescription] = {
     "temperature": SensorEntityDescription(
@@ -114,6 +116,26 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_register_processor(processor, SensorEntityDescription))
     async_add_entities(ACInfinityStatusSensor(entry, d) for d in STATUS_DESCRIPTIONS)
 
+    types = entry.data.get("port_types", {})
+    ports = entry.runtime_data.connection.port_count or 8
+    async_add_entities(
+        ACInfinityPortLevel(entry, port, PORT_DEVICE_KINDS.get(types.get(str(port), PORT_EMPTY)))
+        for port in range(1, ports + 1)
+    )
+
+    # once connected, learn the device types (names) and enable occupied ports
+    done = False
+
+    @callback
+    def _connected() -> None:
+        nonlocal done
+        if not done and entry.runtime_data.connection.connected:
+            done = True
+            hass.async_create_task(_async_discover_ports(hass, entry))
+
+    entry.async_on_unload(entry.runtime_data.connection.async_add_listener(_connected))
+    _connected()
+
 
 class ACInfinitySensor(
     PassiveBluetoothProcessorEntity[PassiveBluetoothDataProcessor[float | int | str | None, Advertisement | None]],
@@ -203,3 +225,79 @@ class ACInfinityStatusSensor(SensorEntity):
         if self.entity_description.key == "status_raw":
             return self._connection.status_raw[:255] if self._connection.status_raw else None
         return self._connection.status.get(self.entity_description.key)
+
+
+# --- Current level of every port (block 0x07, read once a minute) -----------
+
+SCAN_INTERVAL = timedelta(seconds=60)  # only the port level sensors poll
+
+
+class ACInfinityPortLevel(SensorEntity):
+    """Level a port outputs right now. Disabled by default; occupied ports are
+    enabled once automatically, empty ports stay off."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = True
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:gauge"
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, entry: ACInfinityConfigEntry, port: int, kind: str | None) -> None:
+        self._entry = entry
+        self._connection = entry.runtime_data.connection
+        self._port = port
+        address = entry.unique_id
+        self._attr_unique_id = f"{address}-port{port}-level_now"
+        self._attr_translation_key = f"port_level_now_{kind}" if kind else "port_level_now"
+        self._attr_translation_placeholders = {"port": str(port)}
+        self._attr_device_info = DeviceInfo(connections={(CONNECTION_BLUETOOTH, address)})
+        self._attr_native_value = None
+        self._type: int | None = None
+
+    @property
+    def available(self) -> bool:
+        return self._connection.connected and self._attr_native_value is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        if self._type is None:
+            return None
+        return {"device_type": "empty" if self._type == PORT_EMPTY else f"{self._type:04x}"}
+
+    async def async_update(self) -> None:
+        if not self._connection.connected:
+            return
+        try:
+            ports = await self._connection.async_read_ports()
+        except Exception:  # noqa: BLE001
+            return
+        info = ports.get(self._port)
+        if info is not None:
+            self._attr_native_value = info["level"]
+            self._type = info["type"]
+
+
+async def _async_discover_ports(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> None:
+    """Store the device type of every port; enable the level sensor of occupied ports once."""
+    connection = entry.runtime_data.connection
+    try:
+        ports = await connection.async_read_ports()
+    except Exception:  # noqa: BLE001
+        return
+    types = {str(p): info["type"] for p, info in ports.items()}
+    data = dict(entry.data)
+    changed = data.get("port_types") != types
+    first = not data.get("ports_auto_enabled")
+    if first:
+        registry = er.async_get(hass)
+        for port, info in ports.items():
+            if info["type"] == PORT_EMPTY:
+                continue
+            entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.unique_id}-port{port}-level_now")
+            reg_entry = registry.async_get(entity_id) if entity_id else None
+            if reg_entry and reg_entry.disabled_by == er.RegistryEntryDisabler.INTEGRATION:
+                registry.async_update_entity(entity_id, disabled_by=None)
+        data["ports_auto_enabled"] = True
+    if changed or first:
+        data["port_types"] = types
+        hass.config_entries.async_update_entry(entry, data=data)
