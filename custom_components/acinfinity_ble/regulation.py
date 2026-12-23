@@ -74,6 +74,7 @@ class Regulator:
         self.shift_target = 22 * 60
         self.shift_step = 30
         self.light_state: dict[str, Any] | None = None
+        self.led_level_now: int | None = None
         self.light_error: str | None = None
         self.light_last_result: str | None = None
         self.suggestion: int | None = None
@@ -371,6 +372,14 @@ class Regulator:
             return
         if connection.connected and time.monotonic() - self._last_light_read >= LIGHT_READ_INTERVAL:
             await self.async_read_light()
+        if connection.connected:
+            try:
+                level = await connection.async_read_level_now(self.light_port)
+            except Exception:  # noqa: BLE001
+                level = None
+            if level != self.led_level_now:
+                self.led_level_now = level
+                self._notify()
         today = dt_util.now().date()
         if self._suggestion_day != today:
             self._suggestion_day = today

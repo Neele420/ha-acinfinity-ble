@@ -28,6 +28,11 @@ CMD_WRITE = 0x03
 # build_schedule_write(). WiFi, reset, settings and OTA writes are
 # deliberately not implemented.
 
+# Current state of a port: <type hi> <type lo> <level now> 00 00 00. The level
+# is what the port outputs right now (0 while off, rising during a sunrise).
+# Verified on a CTR89Q: LED port 01 90 09 ... at level 9, fan port 13 ec 06 ...
+# while the fan ran at 6. The app reads the same value as "fan" (x12.parseF_TFP).
+PARAM_PORT_STATE = 0x03
 PARAM_MODE = 0x10
 PARAM_ON = 0x12
 PARAM_SCHEDULE = 0x17
@@ -336,6 +341,13 @@ def write_result_ok(payload: bytes) -> bool:
         if payload[i + 1] == 1:
             return False
     return True
+
+
+def port_level_now(data: bytes) -> int | None:
+    """Level a port outputs right now, from block 0x03; None if malformed."""
+    if len(data) < 3 or not 0 <= data[2] <= MAX_SPEED:
+        return None
+    return data[2]
 
 
 def find_block(blocks: list[dict], param_id: int) -> bytes | None:

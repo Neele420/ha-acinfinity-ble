@@ -105,6 +105,9 @@
       },
       "light_suggestion": {
         "name": "Vorschlag Lichtstart"
+      },
+      "led_level_now": {
+        "name": "LED-Stufe aktuell"
       }
     },
     "switch": {

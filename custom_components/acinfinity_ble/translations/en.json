@@ -105,6 +105,9 @@
       },
       "light_suggestion": {
         "name": "Suggested light start"
+      },
+      "led_level_now": {
+        "name": "LED level now"
       }
     },
     "switch": {

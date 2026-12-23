@@ -169,3 +169,11 @@ def test_write_result_port_1_is_not_a_failure():
     assert p.write_result_ok(bytes.fromhex("1700ff01"))
     assert p.write_result_ok(bytes.fromhex("1200ff01"))
     assert not p.write_result_ok(bytes.fromhex("1701ff01"))
+
+
+def test_port_level_now():
+    assert p.port_level_now(bytes.fromhex("019009000000")) == 9
+    assert p.port_level_now(bytes.fromhex("13ec06000000")) == 6
+    assert p.port_level_now(bytes.fromhex("ffff00000000")) == 0
+    assert p.port_level_now(bytes.fromhex("0190")) is None
+    assert p.port_level_now(bytes.fromhex("0190ff000000")) is None

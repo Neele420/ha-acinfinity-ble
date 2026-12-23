@@ -518,6 +518,20 @@ class LightScheduleSensor(RegulationEntity, SensorEntity):
         }
 
 
+class LedLevelNowSensor(RegulationEntity, SensorEntity):
+    """Level the LED port outputs right now, read from the controller every minute."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:brightness-6"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "led_level_now")
+
+    @property
+    def native_value(self) -> int | None:
+        return self._regulator.led_level_now
+
+
 class LightSuggestionSensor(RegulationEntity, SensorEntity):
     """Coolest start time for the light, from the room temperature of the last 7 days."""
 
@@ -556,7 +570,7 @@ def light_entities(entry: ConfigEntry, platform: str) -> list:
             LedLevelNumber(entry),
         ],
         "button": lambda: [ApplyLightButton(entry)],
-        "sensor": lambda: [LightScheduleSensor(entry), LightSuggestionSensor(entry)],
+        "sensor": lambda: [LightScheduleSensor(entry), LedLevelNowSensor(entry), LightSuggestionSensor(entry)],
     }[platform]()
 
 

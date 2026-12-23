@@ -27,6 +27,7 @@ from .protocol import (
     NOTIFY_UUID,
     PARAM_MODE,
     PARAM_ON,
+    PARAM_PORT_STATE,
     PARAM_SCHEDULE,
     PORT_MODES,
     WRITE_UUID,
@@ -41,6 +42,7 @@ from .protocol import (
     on_byte_auto_level,
     on_byte_speed,
     parse_frame,
+    port_level_now,
     parse_schedule,
     parse_status,
     parse_tlv,
@@ -409,6 +411,14 @@ class ACInfinityConnection:
             "off": times[1] if times else None,
             "raw": sched.hex(" ") if sched is not None else None,
         }
+
+    async def async_read_level_now(self, port: int) -> int | None:
+        """Level `port` outputs right now (block 0x03)."""
+        result = await self.async_read(port, [PARAM_PORT_STATE])
+        if "error" in result or not (result.get("header_crc_ok") and result.get("body_crc_ok")):
+            raise RuntimeError(f"could not read port {port}: {result}")
+        block = find_block(result["blocks"], PARAM_PORT_STATE)
+        return port_level_now(block) if block is not None else None
 
     async def async_set_schedule(self, port: int, on: int, off: int) -> dict[str, Any]:
         """Write the schedule times of `port` and verify them by reading back.
