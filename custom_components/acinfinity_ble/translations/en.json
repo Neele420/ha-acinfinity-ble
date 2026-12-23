@@ -165,10 +165,7 @@
         "name": "Shift step per day"
       },
       "led_level": {
-        "name": "LED level"
-      },
-      "led_on_level": {
-        "name": "LED level always on (24/0)"
+        "name": "LED maximum level"
       }
     },
     "select": {

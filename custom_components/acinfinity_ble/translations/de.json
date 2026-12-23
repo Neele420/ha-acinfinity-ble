@@ -165,10 +165,7 @@
         "name": "Verschiebung pro Tag"
       },
       "led_level": {
-        "name": "LED-Stufe"
-      },
-      "led_on_level": {
-        "name": "LED-Stufe dauerhaft an (24/0)"
+        "name": "LED-Höchststufe"
       }
     },
     "select": {

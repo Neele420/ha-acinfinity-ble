@@ -300,16 +300,13 @@ def on_byte_auto_level(on_byte: int) -> int:
     return on_byte & 0x0F
 
 
-def build_auto_level_write(port: int, current_on_byte: int, level: int, sequence: int) -> bytes:
-    """Frame that changes only the automatic-mode level (low nibble) of the On block of `port`."""
+def build_led_level_write(port: int, level: int, sequence: int) -> bytes:
+    """Frame that sets the On level and the automatic-mode level of `port` to the same `level`."""
     if not 1 <= port <= 16:
         raise ValueError(f"invalid port {port}")
     if not 1 <= level <= MAX_SPEED:
         raise ValueError(f"invalid level {level}")
-    if not 0 <= current_on_byte <= 0xFF:
-        raise ValueError(f"invalid on byte {current_on_byte}")
-    new_byte = (current_on_byte & 0xF0) | level
-    payload = bytes((PARAM_ON, 0x01, new_byte, PARAM_END, port))
+    payload = bytes((PARAM_ON, 0x01, (level << 4) | level, PARAM_END, port))
     return build_frame(CMD_WRITE, payload, sequence)
 
 

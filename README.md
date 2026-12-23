@@ -9,7 +9,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.4.1. Four controller writes only: the level of a port's On mode (`set_fan_speed`), the level of its automatic modes such as Schedule (LED level slider), switching a port to Off, On or Schedule (`set_port_mode`) and the schedule's on/off time (`set_schedule`).** Every write is verified by reading back. Nothing else is ever written (no WiFi, settings, reset or firmware commands).
+> **Status: v0.4.2. Four controller writes only: the level of a port's On mode (`set_fan_speed`), the LED maximum level (On and Schedule level together), switching a port to Off, On or Schedule (`set_port_mode`) and the schedule's on/off time (`set_schedule`).** Every write is verified by reading back. Nothing else is ever written (no WiFi, settings, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -85,8 +85,7 @@ Configure **Controller with the light** and **Port of the light** in the options
 | **Light on**, **Light off** | start time; the off time follows from the program, or is set freely with *custom times* |
 | **Apply light to controller** (button) | writes program and times. Nothing is written before it is pressed, and a phase change never changes the light |
 | **Light schedule (controller)** | what the controller really has stored, read every 10 minutes |
-| **LED level** | 1–10, the level the light runs at in its schedule (low nibble of the On byte, block `0x12`). Written at once and verified by reading back; the On level is not touched |
-| **LED level always on (24/0)** | 1–10, the level of the On mode, used only by the program 24/0 |
+| **LED maximum level** | 1–10, the level the light reaches after the sunrise ramp, in its schedule and with 24/0 alike. Block `0x12` stores one level for the On mode (high nibble) and one for the automatic modes such as Schedule (low nibble); the slider sets both to the same value in one write, verified by reading back |
 | **Autoflower** | changes the recommended program in flower to 20/4 |
 | **Shift light phase**, **Shift target light on**, **Shift step per day** | moves the light window step by step (5–60 min per day) to a new start time. On and off move together, so the dark period keeps its length. The step is written 90 minutes after light on, which never shortens a dark period. Switches itself off when the target is reached |
 | **Suggested light start** | the start time whose light window had the coolest room air (outside temperature sensor) over the last 7 days, or "egal" if it makes less than 0.5 °C difference. Changes nothing |

@@ -235,6 +235,6 @@ Die Helligkeit im App-Code (`addBrightness`, Block `0x21`) ist die **Display-Hel
 
 ## LED-Stufe (Block `0x12`, ab v0.4.1)
 
-Das Byte von Block `0x12` enthält zwei Stufen: Das **obere Halbbyte** ist die Stufe im Modus **On**, das **untere** die Stufe der **automatischen Modi** (Zeitplan, vermutlich auch Timer und Cycle). Am LED-Port eines CTR89Q bestätigt: Im Zeitplan zeigte das Display Stufe 10 bei `5a`. Nach dem Ändern der Stufe in der App von 10 auf 9 stand `59` da, und sonst hatte sich in den Blöcken nichts geändert. Die Integration schreibt jeweils nur ein Halbbyte und prüft per Zurücklesen, dass das andere unverändert blieb.
+Das Byte von Block `0x12` enthält zwei Stufen: Das **obere Halbbyte** ist die Stufe im Modus **On**, das **untere** die Stufe der **automatischen Modi** (Zeitplan, vermutlich auch Timer und Cycle). Am LED-Port eines CTR89Q bestätigt: Im Zeitplan zeigte das Display Stufe 10 bei `5a`. Nach dem Ändern der Stufe in der App von 10 auf 9 stand `59` da, und sonst hatte sich in den Blöcken nichts geändert. Die Lüfterstufe (`set_fan_speed`) schreibt nur das obere Halbbyte. Der Regler „LED-Höchststufe“ (ab v0.4.2) setzt beide Halbbytes auf denselben Wert, z. B. `aa` für Stufe 10, und prüft das per Zurücklesen.
 
 Die Antwort auf einen Schreibbefehl besteht aus Paaren `<Block> <Status>`, gefolgt von `FF <Port>`. Bis v0.4.0 wurde die Portnummer 1 fälschlich als Fehlerstatus gelesen.

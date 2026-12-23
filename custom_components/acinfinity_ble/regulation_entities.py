@@ -425,34 +425,37 @@ class ShiftStepNumber(RegulationEntity, RestoreNumber):
 
 
 class LedLevelNumber(RegulationEntity, NumberEntity):
-    """LED level as stored on the controller; writing changes only that level."""
+    """LED maximum level: the level the light reaches in its schedule (after the
+    sunrise) and with 24/0. Writing sets both stored levels to the same value."""
 
     _attr_mode = NumberMode.SLIDER
     _attr_native_min_value = 1
     _attr_native_max_value = 10
     _attr_native_step = 1
 
-    def __init__(self, entry: ConfigEntry, key: str, on_mode: bool) -> None:
-        super().__init__(entry, key)
-        self._on_mode = on_mode
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "led_level")
 
     @property
     def available(self) -> bool:
         state = self._regulator.light_state
-        return state is not None and state.get(self._state_key) is not None
-
-    @property
-    def _state_key(self) -> str:
-        return "on_level" if self._on_mode else "level"
+        return state is not None and state.get("level") is not None
 
     @property
     def native_value(self) -> float | None:
         state = self._regulator.light_state
-        return state.get(self._state_key) if state else None
+        return state.get("level") if state else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        state = self._regulator.light_state or {}
+        if state.get("on_level") is not None and state.get("on_level") != state.get("level"):
+            return {"level_24_0": state.get("on_level"), "note": "Stufe bei 24/0 weicht ab, Regler einmal setzen"}
+        return None
 
     async def async_set_native_value(self, value: float) -> None:
         try:
-            await self._regulator.async_set_led_level(int(value), self._on_mode)
+            await self._regulator.async_set_led_level(int(value))
         except RuntimeError as err:
             raise HomeAssistantError(str(err)) from err
 
@@ -550,8 +553,7 @@ def light_entities(entry: ConfigEntry, platform: str) -> list:
         ],
         "number": lambda: [
             ShiftStepNumber(entry),
-            LedLevelNumber(entry, "led_level", on_mode=False),
-            LedLevelNumber(entry, "led_on_level", on_mode=True),
+            LedLevelNumber(entry),
         ],
         "button": lambda: [ApplyLightButton(entry)],
         "sensor": lambda: [LightScheduleSensor(entry), LightSuggestionSensor(entry)],

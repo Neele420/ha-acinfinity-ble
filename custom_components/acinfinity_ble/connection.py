@@ -30,7 +30,7 @@ from .protocol import (
     PARAM_SCHEDULE,
     PORT_MODES,
     WRITE_UUID,
-    build_auto_level_write,
+    build_led_level_write,
     build_mode_write,
     build_on_speed_write,
     build_read_request,
@@ -326,26 +326,24 @@ class ACInfinityConnection:
                     await self._disconnect()
         return current, write, after_byte
 
-    async def async_set_auto_level(self, port: int, level: int) -> dict[str, Any]:
-        """Change only the level of the automatic modes (Schedule) of `port`, verified by reading back."""
+    async def async_set_led_level(self, port: int, level: int) -> dict[str, Any]:
+        """Set the level of the On mode and of the automatic modes (Schedule) of `port` to `level`.
+
+        One write of block 0x12 with both nibbles; verified by reading back.
+        """
         current, write, after_byte = await self._async_write_on_byte(
-            port, lambda on_byte, seq: build_auto_level_write(port, on_byte, level, seq)
+            port, lambda _on_byte, seq: build_led_level_write(port, level, seq)
         )
         result = {
             "address": self._address,
             "port": port,
             "level_requested": level,
             "on_byte_before": f"{current[0]:02x}",
-            "level_before": on_byte_auto_level(current[0]),
             "write": write,
             "on_byte_after": after_byte.hex() if after_byte else None,
-            "level_after": on_byte_auto_level(after_byte[0]) if after_byte and len(after_byte) == 1 else None,
         }
-        # the On level (high nibble) must be untouched
-        result["success"] = (
-            result["level_after"] == level and after_byte is not None and (after_byte[0] >> 4) == (current[0] >> 4)
-        )
-        _LOGGER.info("set_auto_level result: %s", result)
+        result["success"] = after_byte is not None and len(after_byte) == 1 and after_byte[0] == (level << 4) | level
+        _LOGGER.info("set_led_level result: %s", result)
         return result
 
     async def async_set_port_mode(self, port: int, mode: int) -> dict[str, Any]:
