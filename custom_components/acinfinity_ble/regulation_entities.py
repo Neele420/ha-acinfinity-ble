@@ -197,6 +197,7 @@ SETTINGS: tuple[SettingDescription, ...] = (
                        native_unit_of_measurement=UnitOfTemperature.CELSIUS),
     SettingDescription(key="fan_min", native_min_value=0, native_max_value=10, native_step=1),
     SettingDescription(key="fan_max", native_min_value=0, native_max_value=10, native_step=1),
+    SettingDescription(key="fan_min_night", native_min_value=0, native_max_value=10, native_step=1),
     SettingDescription(key="co2_min", native_min_value=300, native_max_value=1500, native_step=50,
                        native_unit_of_measurement=UnitOfRatio.PARTS_PER_MILLION),
     SettingDescription(key="leaf_offset", native_min_value=0, native_max_value=5, native_step=0.1,
@@ -229,6 +230,8 @@ class SettingNumber(RegulationEntity, RestoreNumber):
             raise ServiceValidationError(f"Abluft Minimum ({value:g}) darf nicht über dem Maximum ({values['fan_max']:g}) liegen")
         if key == "fan_max" and value < values["fan_min"]:
             raise ServiceValidationError(f"Abluft Maximum ({value:g}) darf nicht unter dem Minimum ({values['fan_min']:g}) liegen")
+        if key == "fan_min_night" and value > values["fan_max"]:
+            raise ServiceValidationError(f"Abluft Minimum Nacht ({value:g}) darf nicht über dem Maximum ({values['fan_max']:g}) liegen")
         self._regulator.set_value(key, value)
         await self._regulator.async_run()
 

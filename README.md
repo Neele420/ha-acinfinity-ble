@@ -9,7 +9,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.3.7. Two controller writes only: the fan speed of a port's On setting (`set_fan_speed`) and switching a port to Off, On or Schedule (`set_port_mode`).** Nothing else is ever written (no schedule times, WiFi, reset or firmware commands).
+> **Status: v0.3.8. Two controller writes only: the fan speed of a port's On setting (`set_fan_speed`) and switching a port to Off, On or Schedule (`set_port_mode`).** Nothing else is ever written (no schedule times, WiFi, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -58,7 +58,7 @@ Add it via **Settings → Devices & services → Add integration → AC Infinity
 | **Climate regulation** switch | off by default. While off, *Regulation reason* shows a preview of what it would do |
 | **Phase** | Seedling, Cutting, Vegetative, Flower week 1–4 (stretch), Flower week 5–7 (bulk), Ripening (week 8+). Selecting one loads its default limits |
 | Target VPD, maximum humidity, maximum temperature, minimum temperature day/night | limits, editable per space |
-| Exhaust minimum / maximum, CO2 minimum, leaf temperature offset | editable per space |
+| Exhaust minimum / maximum, exhaust minimum at night, CO2 minimum, leaf temperature offset | editable per space |
 | **Energy saving** switch | on by default: the exhaust goes first, see below |
 | **Dew point protection** switch, Dew point sensor | on by default, see below |
 | Leaf VPD, Regulation reason | current leaf VPD and a plain-text reason (details in the attributes) |
@@ -68,10 +68,11 @@ How it decides, once a minute:
 - The exhaust only rises above its minimum for a reason: **CO2 below the minimum** (only while the light is on), **too warm**, **too humid**, or **too dry while the outside air holds more water**. It only counts a reason if the outside air actually helps: cooler, drier in absolute humidity (g/m³), or richer in CO2.
 - **Too cold** or **too dry** pulls the exhaust back towards the minimum. Only too hot, or humidity above the maximum while the outside air is drier, overrides that.
 - The exhaust moves one step at a time, at most every 2 minutes, with a hold band around each limit.
-- The dehumidifier runs while it is too humid, with hysteresis and at least 5 minutes between switches. If the outside air is not drier, the exhaust stays low so it does not pull in moist air.
+- The dehumidifier runs while it is too humid, with hysteresis. **Compressor protection:** once started it runs at least 15 minutes, once stopped it pauses at least 10 minutes, emergencies included. A compressor restarted too soon starts against pressure and draws a large inrush current. If the outside air is not drier, the exhaust stays low so it does not pull in moist air.
+- **Exhaust minimum at night** (default 0): without light the exhaust never goes below this value, so the air in the dark space keeps moving.
 - **Energy saving** (default on): a fan uses far less power than a dehumidifier, so the exhaust goes first. The dehumidifier only starts when humidity is above the maximum **and** the outside air is not drier or the exhaust has run at its maximum for 10 minutes, or in an emergency (5 % above the maximum). A low VPD alone never starts it, and it stops 3 % below the maximum.
 - **Dew point protection** (default on): without light the space cools towards the outside air temperature. If the inside dew point gets within 2 °C of it, water could condense on cool surfaces, so this counts like humidity above the maximum, ahead of time and without knowing the light schedule. Within 0.5 °C it is an emergency for the dehumidifier.
-- Missing inside values: nothing is changed.
+- **Emergency mode:** if neither the inside sensors nor their fallbacks deliver values for 10 minutes, the exhaust goes to its maximum and the dehumidifier cycles 20 minutes on, 20 minutes off. The reason sensor shows "Notbetrieb", and the log gets a warning. As soon as values return, normal regulation takes over. Before those 10 minutes nothing is changed.
 
 ## License
 

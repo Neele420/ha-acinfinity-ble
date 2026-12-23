@@ -221,3 +221,79 @@ if __name__ == "__main__":
         t()
         print("ok", t.__name__)
     print(len(tests), "tests passed")
+
+
+# --- v0.3.8: compressor protection, night minimum, emergency mode -----------
+
+
+def test_dehumidifier_min_run_time():
+    # dry enough to stop, but it has only run 5 min
+    d = c.decide(readings(inside_rh=50, dehumidifier_on=True, dehumidifier_seconds=300), settings())
+    assert d.dehumidifier_on is None and "Mindestlaufzeit" in d.reason
+    d = c.decide(readings(inside_rh=50, dehumidifier_on=True, dehumidifier_seconds=c.DEHUM_MIN_ON), settings())
+    assert d.dehumidifier_on is False
+
+
+def test_dehumidifier_pause_also_in_emergency():
+    r = readings(inside_rh=80, dehumidifier_on=False, dehumidifier_seconds=120)
+    d = c.decide(r, settings())
+    assert d.dehumidifier_on is None
+    assert "Notfall" in d.reason and "Kompressorpause, an in 8 min" in d.reason
+    r.dehumidifier_seconds = c.DEHUM_MIN_OFF
+    assert c.decide(r, settings()).dehumidifier_on is True
+
+
+def test_dehumidifier_unknown_duration_not_blocked():
+    d = c.decide(readings(inside_rh=80, dehumidifier_on=False, dehumidifier_seconds=None), settings())
+    assert d.dehumidifier_on is True
+
+
+def test_night_fan_minimum():
+    # nothing to do at night: fan goes to the night minimum, not to 0
+    r = readings(inside_rh=50, inside_temp=24, light_on=False, fan_speed=2, inside_co2=None)
+    assert c.decide(r, settings(fan_min_night=2)).fan_speed is None
+    r.fan_speed = 1
+    assert c.decide(r, settings(fan_min_night=2)).fan_speed == 2
+    # by day the normal minimum applies
+    r.light_on, r.fan_speed = True, 2
+    assert c.decide(r, settings(fan_min_night=2)).fan_speed == 1
+    # brakes (too cold) also stop at the night minimum
+    r = readings(inside_temp=15, light_on=False, fan_speed=3, inside_co2=None, outside_temp=10)
+    assert c.decide(r, settings(fan_min_night=2)).fan_speed == 2
+
+
+def test_night_minimum_clamped_to_maximum():
+    r = readings(inside_rh=50, light_on=False, fan_speed=3, inside_co2=None)
+    assert c.decide(r, settings(fan_min_night=5, fan_max=3)).fan_speed is None
+
+
+def test_emergency_mode_waits():
+    d = c.decide(readings(inside_rh=None, missing_seconds=300), settings())
+    assert d.fan_speed is None and d.dehumidifier_on is None
+    assert "Notbetrieb ab 10 min" in d.reason
+
+
+def test_emergency_mode_fan_max_and_cycle():
+    s = settings(fan_max=6)
+    r = readings(inside_rh=None, inside_temp=None, missing_seconds=c.BLIND_DELAY, fan_speed=2,
+                 dehumidifier_on=False, dehumidifier_seconds=None)
+    d = c.decide(r, s)
+    assert d.fan_speed == 6 and d.dehumidifier_on is True and d.details["emergency_mode"]
+    assert d.reason.startswith("Notbetrieb")
+    # running for 10 min: keep it on
+    r.fan_speed, r.dehumidifier_on, r.dehumidifier_seconds = 6, True, 600
+    d = c.decide(r, s)
+    assert d.fan_speed is None and d.dehumidifier_on is None
+    # 20 min on: off
+    r.dehumidifier_seconds = c.BLIND_ON
+    assert c.decide(r, s).dehumidifier_on is False
+    # off for 20 min: on again
+    r.dehumidifier_on, r.dehumidifier_seconds = False, c.BLIND_OFF
+    assert c.decide(r, s).dehumidifier_on is True
+    r.dehumidifier_seconds = 600
+    assert c.decide(r, s).dehumidifier_on is None
+
+
+def test_emergency_mode_without_fan_or_plug():
+    d = c.decide(readings(inside_rh=None, missing_seconds=c.BLIND_DELAY, fan_speed=None, dehumidifier_on=None), settings())
+    assert d.fan_speed is None and d.dehumidifier_on is None and "unbekannt" in d.reason

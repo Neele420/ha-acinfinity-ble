@@ -24,7 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 
 INTERVAL = timedelta(seconds=60)
 FAN_STEP_INTERVAL = 120  # s between fan changes
-DEHUMIDIFIER_MIN_SWITCH = 300  # s between dehumidifier switches
+DEHUMIDIFIER_MIN_SWITCH = 120  # s between switch commands; run times are in climate_logic
 
 CONF_KIND = "kind"
 KIND_REGULATION = "regulation"
@@ -42,7 +42,7 @@ CONF_DEHUMIDIFIER = "dehumidifier"
 
 # settings that every phase sets; the rest is independent of the phase
 PHASE_KEYS = ("vpd_target", "rh_max", "temp_max", "temp_min_day", "temp_min_night")
-GENERAL_DEFAULTS = {"fan_min": 0, "fan_max": 8, "co2_min": 600, "leaf_offset": 1.5}
+GENERAL_DEFAULTS = {"fan_min": 0, "fan_max": 8, "fan_min_night": 0, "co2_min": 600, "leaf_offset": 1.5}
 
 
 class Regulator:
@@ -55,6 +55,10 @@ class Regulator:
         self.energy_saving = True
         self.dew_protection = True
         self._fan_at_max_since: float | None = None
+        self._dehum_state: bool | None = None
+        self._dehum_since: float | None = None  # wall clock
+        self._missing_since: float | None = None  # monotonic
+        self._emergency_logged = False
         self.phase = DEFAULT_PHASE
         self.values: dict[str, float] = {**PHASES[DEFAULT_PHASE], **GENERAL_DEFAULTS}
         self.decision: Decision | None = None
@@ -165,6 +169,20 @@ class Regulator:
                 notes.append("Ersatzsensor")
         fan = self._number(CONF_FAN)
         now = time.monotonic()
+        if temp is None or rh is None:
+            if self._missing_since is None:
+                self._missing_since = now
+            missing = now - self._missing_since
+        else:
+            self._missing_since = None
+            missing = 0.0
+        dehum = self._switch_on(CONF_DEHUMIDIFIER)
+        if dehum is not None and dehum != self._dehum_state:
+            # a real change (unavailable in between does not count)
+            state = self.hass.states.get(self.config[CONF_DEHUMIDIFIER])
+            self._dehum_state = dehum
+            self._dehum_since = state.last_changed.timestamp() if state is not None else time.time()
+        dehum_secs = time.time() - self._dehum_since if self._dehum_since is not None else None
         if fan is not None and fan >= self.values["fan_max"]:
             if self._fan_at_max_since is None:
                 self._fan_at_max_since = now
@@ -181,8 +199,10 @@ class Regulator:
                 outside_co2=self._number(CONF_OUTSIDE_CO2),
                 light_on=self._light_on(),
                 fan_speed=int(round(fan)) if fan is not None else None,
-                dehumidifier_on=self._switch_on(CONF_DEHUMIDIFIER),
+                dehumidifier_on=dehum,
                 fan_at_max_seconds=at_max,
+                dehumidifier_seconds=dehum_secs,
+                missing_seconds=missing,
             ),
             notes,
         )
@@ -197,6 +217,7 @@ class Regulator:
             temp_min_night=v["temp_min_night"],
             fan_min=int(v["fan_min"]),
             fan_max=int(v["fan_max"]),
+            fan_min_night=int(v.get("fan_min_night", 0)),
             co2_min=v["co2_min"],
             leaf_offset=v["leaf_offset"],
             energy_saving=self.energy_saving,
@@ -211,6 +232,13 @@ class Regulator:
         readings, notes = self.readings()
         settings = self.settings()
         decision = decide(readings, settings)
+        emergency = bool(decision.details.get("emergency_mode"))
+        if emergency != self._emergency_logged:
+            self._emergency_logged = emergency
+            if emergency:
+                _LOGGER.warning("Emergency mode, no inside values: %s", decision.reason)
+            else:
+                _LOGGER.info("Emergency mode ended, inside values are back")
         if readings.inside_temp is not None and readings.inside_rh is not None:
             self.leaf_vpd = round(leaf_vpd(readings.inside_temp, readings.inside_rh, settings.leaf_offset), 2)
         else:

@@ -135,6 +135,9 @@
       "fan_min": {
         "name": "Exhaust minimum"
       },
+      "fan_min_night": {
+        "name": "Exhaust minimum at night"
+      },
       "fan_max": {
         "name": "Exhaust maximum"
       },

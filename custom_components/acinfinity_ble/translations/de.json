@@ -135,6 +135,9 @@
       "fan_min": {
         "name": "Abluft Minimum"
       },
+      "fan_min_night": {
+        "name": "Abluft Minimum Nacht"
+      },
       "fan_max": {
         "name": "Abluft Maximum"
       },

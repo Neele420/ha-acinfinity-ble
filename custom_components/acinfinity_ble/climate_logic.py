@@ -22,6 +22,12 @@ Principles:
   If the inside dew point gets within DEW_MARGIN of it, water could condense
   on cool surfaces, so this counts like humidity above the maximum. It works
   ahead of time, without knowing the light schedule.
+- Compressor protection: once switched, the dehumidifier keeps its state for
+  DEHUM_MIN_ON (on) or DEHUM_MIN_OFF (off), emergencies included. A compressor
+  restarted too soon starts against pressure and draws a large inrush current.
+- At night the exhaust never goes below fan_min_night, so the air keeps moving.
+- Emergency mode: without humidity or temperature values for BLIND_DELAY the
+  exhaust goes to its maximum and the dehumidifier cycles BLIND_ON / BLIND_OFF.
 """
 
 from __future__ import annotations
@@ -59,6 +65,11 @@ RH_EMERGENCY = 5.0  # % above rh_max: dehumidifier at once, even when saving ene
 DEW_MARGIN = 2.0  # degC the inside dew point must stay below the coldest expected temperature
 DEW_EMERGENCY = 0.5  # degC: condensation is imminent
 FAN_MAX_WAIT = 600  # s the fan must run at its maximum before the dehumidifier helps (saving)
+DEHUM_MIN_ON = 900  # s a started dehumidifier keeps running
+DEHUM_MIN_OFF = 600  # s a stopped dehumidifier stays off (compressor pause)
+BLIND_DELAY = 600  # s without inside values before emergency mode starts
+BLIND_ON = 1200  # s dehumidifier on per cycle in emergency mode
+BLIND_OFF = 1200  # s dehumidifier off per cycle in emergency mode
 
 
 def saturation_vapour_pressure(temp_c: float) -> float:
@@ -94,6 +105,8 @@ class Readings:
     fan_speed: int | None = None
     dehumidifier_on: bool | None = None
     fan_at_max_seconds: float = 0.0  # how long the fan has been at its maximum
+    dehumidifier_seconds: float | None = None  # time in its current state, None: unknown
+    missing_seconds: float = 0.0  # how long the inside values have been missing
 
 
 @dataclass
@@ -105,6 +118,7 @@ class Settings:
     temp_min_night: float
     fan_min: int = 0
     fan_max: int = 8
+    fan_min_night: int = 0
     co2_min: float = 600
     leaf_offset: float = 1.5
     energy_saving: bool = True
@@ -119,11 +133,47 @@ class Decision:
     details: dict = field(default_factory=dict)
 
 
+def _minutes(seconds: float) -> str:
+    return f"{max(1, math.ceil(seconds / 60))} min"
+
+
+def _emergency_mode(r: Readings, s: Settings) -> Decision:
+    """No inside values: decide blind."""
+    if r.missing_seconds < BLIND_DELAY:
+        return Decision(
+            None, None,
+            f"Innenwerte fehlen seit {_minutes(r.missing_seconds)} – keine Änderung, "
+            f"Notbetrieb ab {BLIND_DELAY // 60} min",
+            {"emergency_mode": False},
+        )
+    why = f"Notbetrieb: keine Innenwerte seit {_minutes(r.missing_seconds)}"
+    fan: int | None = None
+    if r.fan_speed is None:
+        why += " → Abluft-Stufe unbekannt"
+    else:
+        fan = s.fan_max
+        why += f" → Abluft {r.fan_speed} → {fan}" if fan != r.fan_speed else f" → Abluft bleibt auf Maximum {fan}"
+    dehum: bool | None = None
+    if r.dehumidifier_on is not None:
+        secs = r.dehumidifier_seconds if r.dehumidifier_seconds is not None else math.inf
+        limit = BLIND_ON if r.dehumidifier_on else BLIND_OFF
+        dehum = (not r.dehumidifier_on) if secs >= limit else r.dehumidifier_on
+        why += (" | Entfeuchter an" if dehum else " | Entfeuchter aus") + f" (Takt {BLIND_ON // 60}/{BLIND_OFF // 60} min)"
+    return Decision(
+        None if fan is None or fan == r.fan_speed else fan,
+        None if dehum is None or dehum == r.dehumidifier_on else dehum,
+        why,
+        {"emergency_mode": True},
+    )
+
+
 def decide(r: Readings, s: Settings) -> Decision:
     if r.inside_temp is None or r.inside_rh is None:
-        return Decision(None, None, "Innenwerte fehlen – keine Änderung")
+        return _emergency_mode(r, s)
 
     day = r.light_on is not False
+    fan_min = s.fan_min if day else max(s.fan_min, s.fan_min_night)
+    fan_min = min(fan_min, s.fan_max)
     temp_min = s.temp_min_day if day else s.temp_min_night
     vpd = leaf_vpd(r.inside_temp, r.inside_rh, s.leaf_offset)
     ah_inside = absolute_humidity(r.inside_temp, r.inside_rh)
@@ -198,15 +248,15 @@ def decide(r: Readings, s: Settings) -> Decision:
     current = r.fan_speed
     if current is not None:
         if brakes and not hard_up:
-            fan_target, why = s.fan_min, "; ".join(brakes)
+            fan_target, why = fan_min, "; ".join(brakes)
         elif up:
             fan_target, why = current + 1, "; ".join(up)
         elif hold:
             fan_target, why = current, "; ".join(hold)
         else:
-            fan_target, why = s.fan_min, "kein Grund für Abluft"
+            fan_target, why = fan_min, "kein Grund für Abluft"
         # one step per call, towards the target clamped to the user's bounds
-        desired = max(s.fan_min, min(s.fan_max, fan_target))
+        desired = max(fan_min, min(s.fan_max, fan_target))
         fan_target = current + (desired > current) - (desired < current)
         if fan_target > current:
             why += f" → Abluft {current} → {fan_target}"
@@ -252,6 +302,14 @@ def decide(r: Readings, s: Settings) -> Decision:
             dehum = False
         else:
             dehum = r.dehumidifier_on
+    # compressor protection, emergencies included
+    secs = r.dehumidifier_seconds
+    if secs is not None and dehum is not None and dehum != r.dehumidifier_on:
+        if r.dehumidifier_on and secs < DEHUM_MIN_ON:
+            dehum, dehum_note = True, f"Mindestlaufzeit, aus in {_minutes(DEHUM_MIN_ON - secs)}"
+        elif not r.dehumidifier_on and secs < DEHUM_MIN_OFF:
+            wanted = dehum_note or "zu feucht"
+            dehum, dehum_note = False, f"{wanted}; Kompressorpause, an in {_minutes(DEHUM_MIN_OFF - secs)}"
     dehum_text = {True: "Entfeuchter an", False: "Entfeuchter aus", None: ""}[dehum]
     if dehum_note:
         dehum_text += f" ({dehum_note})"
@@ -270,6 +328,8 @@ def decide(r: Readings, s: Settings) -> Decision:
         "outside_drier": outside_drier,
         "outside_co2_richer": outside_co2_richer,
         "temp_min": temp_min,
+        "fan_min": fan_min,
+        "emergency_mode": False,
         "up": up,
         "hold": hold,
         "brakes": brakes,
