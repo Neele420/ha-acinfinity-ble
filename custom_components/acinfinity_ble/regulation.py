@@ -75,6 +75,8 @@ class Regulator:
         self.shift_step = 30
         self.light_state: dict[str, Any] | None = None
         self.led_level_now: int | None = None
+        self._unsub_ports = None
+        self._ports_connection = None
         self.light_error: str | None = None
         self.light_last_result: str | None = None
         self.suggestion: int | None = None
@@ -102,6 +104,13 @@ class Regulator:
         if self._unsub:
             self._unsub()
             self._unsub = None
+        if self._unsub_ports is not None:
+            try:
+                self._unsub_ports()
+            except ValueError:
+                pass
+            self._unsub_ports = None
+            self._ports_connection = None
 
     @callback
     def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
@@ -343,6 +352,13 @@ class Regulator:
         self._last_light_read = time.monotonic()
         self._notify()
 
+    def _ports_read(self) -> None:
+        connection = self._light_connection()
+        level = connection.ports.get(self.light_port, {}).get("level") if connection else None
+        if level != self.led_level_now:
+            self.led_level_now = level
+            self._notify()
+
     async def async_set_led_level(self, level: int) -> None:
         """Set the LED maximum level (Schedule and 24/0 alike), verified by reading back."""
         connection = self._light_connection()
@@ -372,14 +388,22 @@ class Regulator:
             return
         if connection.connected and time.monotonic() - self._last_light_read >= LIGHT_READ_INTERVAL:
             await self.async_read_light()
+        if connection is not self._ports_connection:
+            # first tick, or the controller entry was reloaded (new connection object)
+            if self._unsub_ports is not None:
+                try:
+                    self._unsub_ports()
+                except ValueError:
+                    pass
+            self._ports_connection = connection
+            self._unsub_ports = connection.async_add_ports_listener(self._ports_read)
         if connection.connected:
             try:
-                level = (await connection.async_read_ports()).get(self.light_port, {}).get("level")
+                await connection.async_read_ports()
             except Exception:  # noqa: BLE001
-                level = None
-            if level != self.led_level_now:
-                self.led_level_now = level
-                self._notify()
+                if self.led_level_now is not None:
+                    self.led_level_now = None
+                    self._notify()
         today = dt_util.now().date()
         if self._suggestion_day != today:
             self._suggestion_day = today

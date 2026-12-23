@@ -77,6 +77,8 @@ class ACInfinityConnection:
         self.status_time: float = 0.0
         self.ports: dict[int, dict[str, int]] = {}
         self.ports_time: float = 0.0
+        self._ports_listeners: list[Callable[[], None]] = []
+        self._refresh_task: asyncio.Task | None = None
         self.adv_raw: str | None = None
         self.port_count = 8
 
@@ -90,6 +92,34 @@ class ACInfinityConnection:
             self._listeners.remove(update)
 
         return _remove
+
+    def async_add_ports_listener(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Called whenever the port list (current levels) was read."""
+        self._ports_listeners.append(update)
+
+        @callback
+        def _remove() -> None:
+            self._ports_listeners.remove(update)
+
+        return _remove
+
+    @callback
+    def async_refresh_ports_soon(self) -> None:
+        """Read the current levels right away and again after 3 and 10 s (after a write)."""
+        if self._refresh_task and not self._refresh_task.done():
+            self._refresh_task.cancel()
+
+        async def _run() -> None:
+            last = 0.0
+            for delay in (0.5, 3, 10):
+                await asyncio.sleep(delay - last)
+                last = delay
+                try:
+                    await self.async_read_ports(max_age=0)
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Refreshing the port levels failed: %s", err)
+
+        self._refresh_task = self._hass.async_create_background_task(_run(), "acinfinity_ble port refresh")
 
     @callback
     def _notify_listeners(self) -> None:
@@ -300,6 +330,7 @@ class ACInfinityConnection:
             result["speed_after"] == speed and after_byte is not None and (after_byte[0] & 0x0F) == (current[0] & 0x0F)
         )
         _LOGGER.info("set_fan_speed result: %s", result)
+        self.async_refresh_ports_soon()
         return result
 
     async def _async_write_on_byte(self, port: int, make_request) -> tuple[bytes, dict[str, Any], bytes | None]:
@@ -350,6 +381,7 @@ class ACInfinityConnection:
         }
         result["success"] = after_byte is not None and len(after_byte) == 1 and after_byte[0] == (level << 4) | level
         _LOGGER.info("set_led_level result: %s", result)
+        self.async_refresh_ports_soon()
         return result
 
     async def async_set_port_mode(self, port: int, mode: int) -> dict[str, Any]:
@@ -395,6 +427,7 @@ class ACInfinityConnection:
             }
             result["success"] = bool(after_byte) and after_byte[0] == mode
             _LOGGER.info("set_port_mode result: %s", result)
+            self.async_refresh_ports_soon()
             return result
 
     async def async_read_light(self, port: int) -> dict[str, Any]:
@@ -428,6 +461,8 @@ class ACInfinityConnection:
             raise RuntimeError(f"no port list in answer: {result['blocks']}")
         self.ports = parse_ports(block)
         self.ports_time = time.monotonic()
+        for update in list(self._ports_listeners):
+            update()
         return self.ports
 
     async def async_read_level_now(self, port: int) -> int | None:
@@ -481,4 +516,5 @@ class ACInfinityConnection:
             }
             result["success"] = after_times == (on, off)
             _LOGGER.info("set_schedule result: %s", result)
+            self.async_refresh_ports_soon()
             return result

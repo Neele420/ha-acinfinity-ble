@@ -189,3 +189,8 @@ def test_parse_ports():
     assert ports[3]["type"] == p.PORT_EMPTY and len(ports) == 8
     assert p.PORT_DEVICE_KINDS[ports[1]["type"]] == "led" and p.PORT_DEVICE_KINDS[ports[2]["type"]] == "fan"
     assert p.parse_ports(bytes.fromhex("0101900f000000")) == {}  # level 15 invalid
+
+
+def test_level_change_flag_is_ignored():
+    assert p.port_level_now(bytes.fromhex("01908a000000")) == 10
+    assert p.parse_ports(bytes.fromhex("0101908a000000"))[1]["level"] == 10

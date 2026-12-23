@@ -351,17 +351,18 @@ def write_result_ok(payload: bytes) -> bool:
 
 def port_level_now(data: bytes) -> int | None:
     """Level a port outputs right now, from block 0x03; None if malformed."""
-    if len(data) < 3 or not 0 <= data[2] <= MAX_SPEED:
+    # bit 7 is set for a moment while the level changes (8a right after setting 10)
+    if len(data) < 3 or data[2] & 0x0F > MAX_SPEED:
         return None
-    return data[2]
+    return data[2] & 0x0F
 
 
 def parse_ports(data: bytes) -> dict[int, dict[str, int]]:
     """Block 0x07: {port: {"type": code, "level": level now}}, malformed entries skipped."""
     ports: dict[int, dict[str, int]] = {}
     for i in range(0, len(data) - 6, 7):
-        port, type_code, level = data[i], int.from_bytes(data[i + 1 : i + 3], "big"), data[i + 3]
-        if 1 <= port <= 16 and 0 <= level <= MAX_SPEED:
+        port, type_code, level = data[i], int.from_bytes(data[i + 1 : i + 3], "big"), data[i + 3] & 0x0F
+        if 1 <= port <= 16 and level <= MAX_SPEED:
             ports[port] = {"type": type_code, "level": level}
     return ports
 
