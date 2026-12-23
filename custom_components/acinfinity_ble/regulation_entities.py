@@ -142,7 +142,7 @@ class DewPointSensor(RegulationEntity, SensorEntity):
 
 
 async def async_setup_switch(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([RegulationSwitch(entry), EnergySavingSwitch(entry), DewProtectionSwitch(entry)])
+    async_add_entities([RegulationSwitch(entry), EnergySavingSwitch(entry), DewProtectionSwitch(entry), *light_entities(entry, "switch")])
 
 
 # --- phase select ----------------------------------------------------------
@@ -173,7 +173,7 @@ class PhaseSelect(RegulationEntity, SelectEntity, RestoreEntity):
 
 
 async def async_setup_select(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([PhaseSelect(entry)])
+    async_add_entities([PhaseSelect(entry), *light_entities(entry, "select")])
 
 
 # --- setting numbers -------------------------------------------------------
@@ -237,7 +237,7 @@ class SettingNumber(RegulationEntity, RestoreNumber):
 
 
 async def async_setup_number(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities(SettingNumber(entry, d) for d in SETTINGS)
+    async_add_entities([*(SettingNumber(entry, d) for d in SETTINGS), *light_entities(entry, "number")])
 
 
 # --- sensors -----------------------------------------------------------------
@@ -286,4 +286,241 @@ class ReasonSensor(RegulationEntity, SensorEntity):
 
 
 async def async_setup_sensor(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([LeafVpdSensor(entry), ReasonSensor(entry), DewPointSensor(entry)])
+    async_add_entities([LeafVpdSensor(entry), ReasonSensor(entry), DewPointSensor(entry), *light_entities(entry, "sensor")])
+
+
+# --- light control ------------------------------------------------------------
+# Only created when the regulation has a light controller and port configured.
+
+from datetime import time as dt_time  # noqa: E402
+
+from homeassistant.components.button import ButtonEntity  # noqa: E402
+from homeassistant.components.time import TimeEntity  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
+
+from . import light_logic as ll  # noqa: E402
+
+
+class LightProgramSelect(RegulationEntity, SelectEntity, RestoreEntity):
+    """Light program. Changing it changes nothing on the controller until applied."""
+
+    _attr_options = list(ll.PROGRAMS)
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "light_program")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last and last.state in ll.PROGRAMS:
+            self._regulator.light_program = last.state
+
+    @property
+    def current_option(self) -> str:
+        return self._regulator.light_program
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"recommended": self._regulator.recommended_program}
+
+    async def async_select_option(self, option: str) -> None:
+        self._regulator.light_program = option
+        self._regulator._notify()
+
+
+class _RestoreTime(RegulationEntity, TimeEntity, RestoreEntity):
+    _attr_entity_category = EntityCategory.CONFIG
+    attr_name = ""
+
+    def __init__(self, entry: ConfigEntry, key: str, attr_name: str) -> None:
+        super().__init__(entry, key)
+        self.attr_name = attr_name
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last and last.state not in (None, "unknown", "unavailable"):
+            try:
+                setattr(self._regulator, self.attr_name, ll.parse_hhmm(last.state))
+            except ValueError:
+                pass
+
+    @property
+    def native_value(self) -> dt_time:
+        minutes = getattr(self._regulator, self.attr_name)
+        return dt_time(minutes // 60, minutes % 60)
+
+    async def async_set_value(self, value: dt_time) -> None:
+        setattr(self._regulator, self.attr_name, value.hour * 60 + value.minute)
+        self._regulator._notify()
+
+
+class LightOffTime(_RestoreTime):
+    """Off time; used by the program "custom", otherwise shown as computed."""
+
+    @property
+    def native_value(self) -> dt_time:
+        r = self._regulator
+        if r.light_program in ll.LIGHT_HOURS:
+            minutes = (r.light_on + ll.LIGHT_HOURS[r.light_program] * 60) % ll.DAY
+            return dt_time(minutes // 60, minutes % 60)
+        return super().native_value
+
+    async def async_set_value(self, value: dt_time) -> None:
+        if self._regulator.light_program != "custom":
+            raise ServiceValidationError("Licht aus ist nur beim Programm „Eigene Zeiten“ einstellbar")
+        await super().async_set_value(value)
+
+
+class _FlagSwitch(RegulationEntity, SwitchEntity, RestoreEntity):
+    def __init__(self, entry: ConfigEntry, key: str, attr_name: str, config: bool = True) -> None:
+        super().__init__(entry, key)
+        self._name = attr_name
+        if config:
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        setattr(self._regulator, self._name, bool(last and last.state == STATE_ON))
+
+    @property
+    def is_on(self) -> bool:
+        return getattr(self._regulator, self._name)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        setattr(self._regulator, self._name, True)
+        self._regulator._notify()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        setattr(self._regulator, self._name, False)
+        self._regulator._notify()
+
+
+class ShiftStepNumber(RegulationEntity, RestoreNumber):
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 5
+    _attr_native_max_value = ll.SHIFT_STEP_MAX
+    _attr_native_step = 5
+    _attr_native_unit_of_measurement = "min"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "shift_step")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last is not None and last.native_value is not None:
+            self._regulator.shift_step = int(last.native_value)
+
+    @property
+    def native_value(self) -> float:
+        return self._regulator.shift_step
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._regulator.shift_step = int(value)
+        self._regulator._notify()
+
+
+class ApplyLightButton(RegulationEntity, ButtonEntity):
+    """Write program and times to the controller, refusing if the light would switch at once."""
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "apply_light")
+
+    async def async_press(self) -> None:
+        from .light_control import LightGuardError
+
+        try:
+            await self._regulator.async_apply_light()
+        except LightGuardError as err:
+            raise ServiceValidationError(str(err)) from err
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(f"Licht übertragen fehlgeschlagen: {err}") from err
+
+
+class LightScheduleSensor(RegulationEntity, SensorEntity):
+    """What the controller really has stored."""
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "light_schedule")
+
+    @property
+    def native_value(self) -> str | None:
+        from .light_control import current_target
+
+        state = self._regulator.light_state
+        if not state:
+            return None
+        target = current_target(state)
+        return target.describe() if target else f"Modus {state.get('mode')}"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        r = self._regulator
+        state = r.light_state or {}
+        on, off = state.get("on"), state.get("off")
+        try:
+            planned = r.light_target().describe()
+        except ValueError as err:
+            planned = f"ungültig: {err}"
+        return {
+            "mode": state.get("mode"),
+            "light_on": ll.fmt(on) if on is not None else None,
+            "light_off": ll.fmt(off) if off is not None else None,
+            "light_hours": round(ll.light_minutes(on, off) / 60, 2) if on is not None and off is not None else None,
+            "planned": planned,
+            "recommended_program": r.recommended_program,
+            "shift_active": r.shift_active,
+            "shift_target": ll.fmt(r.shift_target),
+            "last_result": r.light_last_result,
+            "last_error": r.light_error,
+        }
+
+
+class LightSuggestionSensor(RegulationEntity, SensorEntity):
+    """Coolest start time for the light, from the room temperature of the last 7 days."""
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, "light_suggestion")
+
+    @property
+    def native_value(self) -> str | None:
+        r = self._regulator
+        if r.suggestion is None:
+            return "egal" if r.suggestion_info.get("gain") is not None else None
+        return ll.fmt(r.suggestion)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return dict(self._regulator.suggestion_info)
+
+
+def light_entities(entry: ConfigEntry, platform: str) -> list:
+    regulator: Regulator = entry.runtime_data
+    if not regulator.light_configured:
+        return []
+    return {
+        "select": lambda: [LightProgramSelect(entry)],
+        "time": lambda: [
+            _RestoreTime(entry, "light_on", "light_on"),
+            LightOffTime(entry, "light_off", "light_off"),
+            _RestoreTime(entry, "shift_target", "shift_target"),
+        ],
+        "switch": lambda: [
+            _FlagSwitch(entry, "autoflower", "autoflower"),
+            _FlagSwitch(entry, "shift_active", "shift_active", config=False),
+        ],
+        "number": lambda: [ShiftStepNumber(entry)],
+        "button": lambda: [ApplyLightButton(entry)],
+        "sensor": lambda: [LightScheduleSensor(entry), LightSuggestionSensor(entry)],
+    }[platform]()
+
+
+async def async_setup_time(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    async_add_entities(light_entities(entry, "time"))
+
+
+async def async_setup_button(entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    async_add_entities(light_entities(entry, "button"))

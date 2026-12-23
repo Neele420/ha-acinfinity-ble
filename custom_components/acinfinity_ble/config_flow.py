@@ -27,6 +27,8 @@ from .regulation import (
     CONF_INSIDE_TEMP_FALLBACK,
     CONF_KIND,
     CONF_LIGHT,
+    CONF_LIGHT_CONTROLLER,
+    CONF_LIGHT_PORT,
     CONF_OUTSIDE_CO2,
     CONF_OUTSIDE_RH,
     CONF_OUTSIDE_TEMP,
@@ -62,6 +64,10 @@ def _regulation_schema(defaults: dict[str, Any], with_name: bool) -> vol.Schema:
         ),
         req(CONF_FAN): selector.EntitySelector(selector.EntitySelectorConfig(domain="number")),
         opt(CONF_DEHUMIDIFIER): selector.EntitySelector(selector.EntitySelectorConfig(domain="switch")),
+        opt(CONF_LIGHT_CONTROLLER): selector.ConfigEntrySelector(selector.ConfigEntrySelectorConfig(integration=DOMAIN)),
+        opt(CONF_LIGHT_PORT): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=1, max=8, step=1, mode=selector.NumberSelectorMode.BOX)
+        ),
     })
     return vol.Schema(fields)
 

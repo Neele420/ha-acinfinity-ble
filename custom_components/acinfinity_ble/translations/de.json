@@ -32,7 +32,9 @@
           "outside_co2": "CO2 Raumluft",
           "light": "Licht (an/aus oder Helligkeit)",
           "fan": "Abluft-Stufe (Zahl-Entität)",
-          "dehumidifier": "Entfeuchter (Schalter)"
+          "dehumidifier": "Entfeuchter (Schalter)",
+          "light_controller": "Controller mit dem Licht (für die Lichtsteuerung)",
+          "light_port": "Port des Lichts"
         }
       }
     },
@@ -97,6 +99,12 @@
       },
       "dew_point": {
         "name": "Taupunkt"
+      },
+      "light_schedule": {
+        "name": "Lichtzeitplan (Controller)"
+      },
+      "light_suggestion": {
+        "name": "Vorschlag Lichtstart"
       }
     },
     "switch": {
@@ -111,6 +119,12 @@
       },
       "dew_protection": {
         "name": "Taupunkt-Schutz"
+      },
+      "autoflower": {
+        "name": "Autoflower"
+      },
+      "shift_active": {
+        "name": "Lichtphase verschieben"
       }
     },
     "number": {
@@ -146,6 +160,9 @@
       },
       "leaf_offset": {
         "name": "Blatttemperatur-Abstand"
+      },
+      "shift_step": {
+        "name": "Verschiebung pro Tag"
       }
     },
     "select": {
@@ -157,8 +174,36 @@
           "vegetative": "Wachstum",
           "early_flower": "Blüte Woche 1–4 (Stretch)",
           "mid_flower": "Blüte Woche 5–7 (Masse)",
-          "late_flower": "Reife (ab Woche 8)"
+          "late_flower": "Reife (ab Woche 8)",
+          "drying": "Trocknung"
         }
+      },
+      "light_program": {
+        "name": "Lichtprogramm",
+        "state": {
+          "18_6": "18/6 Wachstum",
+          "12_12": "12/12 Blüte",
+          "20_4": "20/4 Autoflower",
+          "24_0": "24/0 dauerhaft an",
+          "off": "Aus (Trocknung)",
+          "custom": "Eigene Zeiten"
+        }
+      }
+    },
+    "time": {
+      "light_on": {
+        "name": "Licht an"
+      },
+      "light_off": {
+        "name": "Licht aus"
+      },
+      "shift_target": {
+        "name": "Ziel Licht an"
+      }
+    },
+    "button": {
+      "apply_light": {
+        "name": "Licht auf Controller übertragen"
       }
     }
   },
@@ -216,6 +261,32 @@
           "description": "Aus, An oder Zeitplan."
         }
       }
+    },
+    "set_schedule": {
+      "name": "Zeitplan setzen",
+      "description": "Schreibt die Ein- und Ausschaltzeit des Zeitplans eines Ports und prüft sie durch Zurücklesen. Verweigert, wenn das Licht sofort umschalten würde, außer erzwungen.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "Controller"
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port"
+        },
+        "light_on": {
+          "name": "Licht an",
+          "description": "Licht an"
+        },
+        "light_off": {
+          "name": "Licht aus",
+          "description": "Licht aus"
+        },
+        "force": {
+          "name": "Erzwingen",
+          "description": "Erzwingen"
+        }
+      }
     }
   },
   "options": {
@@ -233,7 +304,9 @@
           "outside_co2": "CO2 Raumluft",
           "light": "Licht (an/aus oder Helligkeit)",
           "fan": "Abluft-Stufe (Zahl-Entität)",
-          "dehumidifier": "Entfeuchter (Schalter)"
+          "dehumidifier": "Entfeuchter (Schalter)",
+          "light_controller": "Controller mit dem Licht (für die Lichtsteuerung)",
+          "light_port": "Port des Lichts"
         }
       }
     }

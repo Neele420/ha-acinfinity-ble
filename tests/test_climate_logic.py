@@ -209,6 +209,8 @@ def test_dew_off_keeps_old_behaviour():
 def test_phase_defaults_are_consistent():
     # the humidity a VPD target implies must sit below rh_max, but not far below
     for name, ph in c.PHASES.items():
+        if name == "drying":
+            continue  # no VPD rules while drying
         t = (ph["temp_max"] + ph["temp_min_day"]) / 2
         implied = (c.saturation_vapour_pressure(t - 1.5) - ph["vpd_target"]) / c.saturation_vapour_pressure(t) * 100
         assert ph["rh_max"] - 12 <= implied <= ph["rh_max"] - 3, (name, round(implied, 1))
@@ -297,3 +299,37 @@ def test_emergency_mode_fan_max_and_cycle():
 def test_emergency_mode_without_fan_or_plug():
     d = c.decide(readings(inside_rh=None, missing_seconds=c.BLIND_DELAY, fan_speed=None, dehumidifier_on=None), settings())
     assert d.fan_speed is None and d.dehumidifier_on is None and "unbekannt" in d.reason
+
+
+# --- v0.4.0: drying -------------------------------------------------------------
+
+
+def drying_settings(**kw):
+    base = dict(c.PHASES["drying"], fan_min=1, fan_max=6, drying=True, dew_protection=False)
+    base.update(kw)
+    return c.Settings(**base)
+
+
+def test_drying_too_humid_dehumidifies_and_vents():
+    r = readings(inside_temp=19, inside_rh=66, outside_temp=19, outside_rh=50, light_on=False,
+                 fan_speed=2, inside_co2=None, dehumidifier_on=False, dehumidifier_seconds=None)
+    d = c.decide(r, drying_settings())
+    assert d.fan_speed == 3 and "66 % > 62 %" in d.reason
+
+
+def test_drying_ignores_vpd_and_co2():
+    # 60 % at 19 degC: inside the drying band, nothing to do although the
+    # flower VPD rules would call it humid
+    r = readings(inside_temp=19, inside_rh=60, outside_temp=19, outside_rh=60, light_on=True,
+                 fan_speed=1, inside_co2=400, dehumidifier_on=False)
+    d = c.decide(r, drying_settings())
+    assert d.fan_speed is None and d.dehumidifier_on is None
+    assert "CO2" not in d.reason and "VPD" not in d.reason
+
+
+def test_drying_floor_stops_dehumidifier_and_fan():
+    r = readings(inside_temp=19, inside_rh=52, outside_temp=19, outside_rh=40, light_on=False,
+                 fan_speed=3, inside_co2=None, dehumidifier_on=True, dehumidifier_seconds=2000)
+    d = c.decide(r, drying_settings())
+    assert d.fan_speed == 2 and d.dehumidifier_on is False
+    assert "zu trocken für Trocknung" in d.reason

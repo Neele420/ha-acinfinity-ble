@@ -225,3 +225,10 @@ a5 1d | 00 0f | 61 40 | d5 f7 | 00 01 | 10 01 07 | 20 01 01 | 04 05 01 00 00 00 
 Im Port-Block von Port 1 (Schedule) zählt ein 16-Bit-Wert sekündlich herunter. Vermutlich ist das die Restzeit bis zum nächsten Schaltpunkt. ⚠️ Noch nicht bestätigt.
 
 Hinweis: In v0.1.1–v0.2.2 waren Sonde und Controller vertauscht. Die Temperatur in der Werbung (Bytes 14–15) entspricht ID 1, also der Sonde.
+
+
+## Zeitplan schreiben (Block `0x17`, ab v0.4.0)
+
+Aus `s12.setModelData` der App (Arbeitsmodus 7): `17 04 <an hh> <an mm> <aus hh> <aus mm>`, dann `FF <Port>`, Befehl 3. `FF FF` bedeutet „keine Ein-“ bzw. „keine Ausschaltzeit“. Gelesen wird derselbe Block, zum Beispiel `0d 00 01 00` = 13:00–01:00. Die Integration schreibt nur diesen Block und prüft das Ergebnis durch Zurücklesen; der aktive Modus bleibt unverändert.
+
+Die Helligkeit im App-Code (`addBrightness`, Block `0x21`) ist die **Display-Helligkeit des Controllers**, nicht die LED-Stufe. Die Sonnenaufgangs-Rampe steht im Einstellungsblock `0x28` (Bit 4 = an, 12 Bit Dauer); beides wird nicht geschrieben.

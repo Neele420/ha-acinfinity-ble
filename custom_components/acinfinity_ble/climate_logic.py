@@ -51,6 +51,10 @@ PHASES: dict[str, dict[str, float]] = {
     "early_flower": {"vpd_target": 0.9, "rh_max": 72, "temp_max": 27.5, "temp_min_day": 25.5, "temp_min_night": 23.5},
     "mid_flower": {"vpd_target": 0.85, "rh_max": 70, "temp_max": 26.5, "temp_min_day": 24, "temp_min_night": 22},
     "late_flower": {"vpd_target": 0.9, "rh_max": 60, "temp_max": 22, "temp_min_day": 18.5, "temp_min_night": 16.5},
+    # Drying the harvest ("60/60"): about 18-20 degC and 55-62 % in the dark.
+    # VPD, leaf offset and CO2 do not apply; humidity is kept between
+    # DRY_RH_FLOOR and rh_max.
+    "drying": {"vpd_target": 0.9, "rh_max": 62, "temp_max": 21, "temp_min_day": 16, "temp_min_night": 16},
 }
 DEFAULT_PHASE = "vegetative"
 
@@ -70,6 +74,7 @@ DEHUM_MIN_OFF = 600  # s a stopped dehumidifier stays off (compressor pause)
 BLIND_DELAY = 600  # s without inside values before emergency mode starts
 BLIND_ON = 1200  # s dehumidifier on per cycle in emergency mode
 BLIND_OFF = 1200  # s dehumidifier off per cycle in emergency mode
+DRY_RH_FLOOR = 55.0  # % drying: below this the harvest dries too fast
 
 
 def saturation_vapour_pressure(temp_c: float) -> float:
@@ -123,6 +128,7 @@ class Settings:
     leaf_offset: float = 1.5
     energy_saving: bool = True
     dew_protection: bool = True
+    drying: bool = False
 
 
 @dataclass
@@ -175,7 +181,8 @@ def decide(r: Readings, s: Settings) -> Decision:
     fan_min = s.fan_min if day else max(s.fan_min, s.fan_min_night)
     fan_min = min(fan_min, s.fan_max)
     temp_min = s.temp_min_day if day else s.temp_min_night
-    vpd = leaf_vpd(r.inside_temp, r.inside_rh, s.leaf_offset)
+    # a cut plant does not transpire: no leaf offset, no VPD rules while drying
+    vpd = leaf_vpd(r.inside_temp, r.inside_rh, 0.0 if s.drying else s.leaf_offset)
     ah_inside = absolute_humidity(r.inside_temp, r.inside_rh)
     outside_known = r.outside_temp is not None and r.outside_rh is not None
     ah_outside = absolute_humidity(r.outside_temp, r.outside_rh) if outside_known else None
@@ -209,7 +216,7 @@ def decide(r: Readings, s: Settings) -> Decision:
 
     # humidity (above the maximum, or too close to the dew point)
     too_humid_rh = r.inside_rh > s.rh_max or dew_risk
-    too_humid_vpd = vpd < s.vpd_target - VPD_BAND
+    too_humid_vpd = vpd < s.vpd_target - VPD_BAND and not s.drying
     if (too_humid_rh or too_humid_vpd) and outside_drier:
         if dew_risk and r.inside_rh <= s.rh_max:
             up.append(f"Taupunkt {dew:.1f} °C zu nah an {cold_ref:.1f} °C, Raumluft trockener")
@@ -219,18 +226,18 @@ def decide(r: Readings, s: Settings) -> Decision:
             hard_up = True
         else:
             up.append(f"VPD {vpd:.2f} < {s.vpd_target:.2f} kPa, Raumluft trockener")
-    elif (r.inside_rh > s.rh_max - RH_HOLD or vpd < s.vpd_target or dew_near) and outside_drier:
+    elif (r.inside_rh > s.rh_max - RH_HOLD or (vpd < s.vpd_target and not s.drying) or dew_near) and outside_drier:
         hold.append(f"Feuchte nahe Grenze (VPD {vpd:.2f} kPa)")
 
     # too dry, and the outside air holds more water: fresh air helps
-    outside_wetter = ah_outside is not None and ah_outside > ah_inside + AH_MARGIN
+    outside_wetter = ah_outside is not None and ah_outside > ah_inside + AH_MARGIN and not s.drying
     if vpd > s.vpd_target + VPD_BAND and outside_wetter:
         up.append(f"zu trocken (VPD {vpd:.2f} > {s.vpd_target:.2f} kPa), Raumluft feuchter")
     elif vpd > s.vpd_target and outside_wetter:
         hold.append(f"eher trocken (VPD {vpd:.2f} kPa), Raumluft feuchter")
 
     # CO2, only with light
-    if day and r.inside_co2 is not None and outside_co2_richer:
+    if day and not s.drying and r.inside_co2 is not None and outside_co2_richer:
         if r.inside_co2 < s.co2_min:
             up.append(f"CO2 {r.inside_co2:.0f} < {s.co2_min:.0f} ppm")
         elif r.inside_co2 < s.co2_min + CO2_HOLD:
@@ -240,7 +247,10 @@ def decide(r: Readings, s: Settings) -> Decision:
     brakes: list[str] = []
     if r.inside_temp < temp_min and outside_cooler:
         brakes.append(f"zu kalt {r.inside_temp:.1f} < {temp_min:.1f} °C")
-    if vpd > s.vpd_target + VPD_BAND and not too_humid_rh and outside_drier:
+    too_dry_drying = s.drying and r.inside_rh < DRY_RH_FLOOR
+    if too_dry_drying:
+        brakes.append(f"zu trocken für Trocknung ({r.inside_rh:.0f} % < {DRY_RH_FLOOR:.0f} %)")
+    elif vpd > s.vpd_target + VPD_BAND and not too_humid_rh and outside_drier and not s.drying:
         brakes.append(f"zu trocken (VPD {vpd:.2f} > {s.vpd_target:.2f} kPa)")
 
     # fan
@@ -302,6 +312,8 @@ def decide(r: Readings, s: Settings) -> Decision:
             dehum = False
         else:
             dehum = r.dehumidifier_on
+    if too_dry_drying and dehum and not dew_emergency:
+        dehum, dehum_note = False, "zu trocken für Trocknung"
     # compressor protection, emergencies included
     secs = r.dehumidifier_seconds
     if secs is not None and dehum is not None and dehum != r.dehumidifier_on:

@@ -22,13 +22,15 @@ FRAME_OVERHEAD = 12  # header(8) + reserved(1) + command(1) + body crc(2)
 CMD_READ = 0x01
 CMD_WRITE = 0x03
 # System commands (0x08: factory reset, etc.) are never built.
-# This module builds only two writes: the "On" speed block (0x12), see
-# build_on_speed_write(), and the active mode (0x10) limited to Off, On and
-# Schedule, see build_mode_write(). Schedule contents, WiFi, reset and OTA
-# writes are deliberately not implemented.
+# This module builds only three writes: the "On" speed block (0x12), see
+# build_on_speed_write(), the active mode (0x10) limited to Off, On and
+# Schedule, see build_mode_write(), and the schedule times (0x17), see
+# build_schedule_write(). WiFi, reset, settings and OTA writes are
+# deliberately not implemented.
 
 PARAM_MODE = 0x10
 PARAM_ON = 0x12
+PARAM_SCHEDULE = 0x17
 MAX_SPEED = 10
 
 PARAM_END = 0xFF
@@ -312,3 +314,43 @@ def find_block(blocks: list[dict], param_id: int) -> bytes | None:
         if block["id"] == param_id and not block.get("truncated"):
             return bytes.fromhex(block["data"])
     return None
+
+
+# --- Schedule times (block 0x17) ---------------------------------------------
+# Read and written as 17 04 <on hh> <on mm> <off hh> <off mm> (the app's
+# s12.setModelData, work type 7). FF FF means "no on" or "no off" time.
+# Verified by reading the LED port of a CTR89Q: 0d 00 01 00 = 13:00-01:00.
+
+SCHEDULE_UNSET = 0xFFFF
+
+
+def parse_schedule(data: bytes) -> tuple[int | None, int | None] | None:
+    """(on, off) in minutes after midnight, None for an unset time; None if malformed."""
+    if len(data) != 4:
+        return None
+    result: list[int | None] = []
+    for hh, mm in (data[0:2], data[2:4]):
+        if hh == 0xFF and mm == 0xFF:
+            result.append(None)
+        elif hh < 24 and mm < 60:
+            result.append(hh * 60 + mm)
+        else:
+            return None
+    return result[0], result[1]
+
+
+def schedule_bytes(on: int, off: int) -> bytes:
+    for value in (on, off):
+        if not 0 <= value < 1440:
+            raise ValueError(f"invalid time {value}")
+    if on == off:
+        raise ValueError("on and off time must differ")
+    return bytes((on // 60, on % 60, off // 60, off % 60))
+
+
+def build_schedule_write(port: int, on: int, off: int, sequence: int) -> bytes:
+    """Frame that sets the schedule times of `port` (minutes after midnight)."""
+    if not 1 <= port <= 16:
+        raise ValueError(f"invalid port {port}")
+    payload = bytes((PARAM_SCHEDULE, 0x04)) + schedule_bytes(on, off) + bytes((PARAM_END, port))
+    return build_frame(CMD_WRITE, payload, sequence)

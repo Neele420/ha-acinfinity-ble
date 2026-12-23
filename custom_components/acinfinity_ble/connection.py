@@ -1,4 +1,4 @@
-"""GATT connection handling. The only write is the On speed of a port (set_fan_speed).
+"""GATT connection handling. Writes: On speed, port mode (Off/On/Schedule) and schedule times.
 
 The connection can be kept open ("keep connected" switch). While connected the
 controller pushes a status packet about once a second, which feeds the status
@@ -27,16 +27,19 @@ from .protocol import (
     NOTIFY_UUID,
     PARAM_MODE,
     PARAM_ON,
+    PARAM_SCHEDULE,
     PORT_MODES,
     WRITE_UUID,
     build_mode_write,
     build_on_speed_write,
     build_read_request,
+    build_schedule_write,
     expected_frame_length,
     find_block,
     is_status_packet,
     on_byte_speed,
     parse_frame,
+    parse_schedule,
     parse_status,
     parse_tlv,
     write_result_ok,
@@ -355,4 +358,64 @@ class ACInfinityConnection:
             }
             result["success"] = bool(after_byte) and after_byte[0] == mode
             _LOGGER.info("set_port_mode result: %s", result)
+            return result
+
+    async def async_read_light(self, port: int) -> dict[str, Any]:
+        """Mode and schedule times of `port` in one read."""
+        result = await self.async_read(port, [PARAM_MODE, PARAM_SCHEDULE])
+        if "error" in result or not (result.get("header_crc_ok") and result.get("body_crc_ok")):
+            raise RuntimeError(f"could not read port {port}: {result}")
+        mode = find_block(result["blocks"], PARAM_MODE)
+        sched = find_block(result["blocks"], PARAM_SCHEDULE)
+        times = parse_schedule(sched) if sched is not None else None
+        return {
+            "mode": PORT_MODES.get(mode[0], f"unknown_{mode[0]}") if mode else None,
+            "on": times[0] if times else None,
+            "off": times[1] if times else None,
+            "raw": sched.hex(" ") if sched is not None else None,
+        }
+
+    async def async_set_schedule(self, port: int, on: int, off: int) -> dict[str, Any]:
+        """Write the schedule times of `port` and verify them by reading back.
+
+        Only block 0x17 is written; the active mode is not changed.
+        """
+        async with self._lock:
+            temporary = not self.connected
+            client = await self._ensure_connected()
+            try:
+                before = await self._read_locked(client, port, [PARAM_SCHEDULE])
+                if "error" in before or not (before["header_crc_ok"] and before["body_crc_ok"]):
+                    raise RuntimeError(f"could not read the schedule of port {port}: {before}")
+                current = find_block(before["blocks"], PARAM_SCHEDULE)
+                if current is None or parse_schedule(current) is None:
+                    raise RuntimeError(f"port {port} returned no valid schedule block: {before['blocks']}")
+
+                sequence = self._next_sequence()
+                request = build_schedule_write(port, on, off, sequence)
+                raw, notifications = await self._transact(client, request)
+                if raw is None:
+                    write: dict[str, Any] = {"error": "no response to write", "notifications": notifications}
+                else:
+                    write = self._decode(raw, sequence)
+                    write["accepted"] = write_result_ok(bytes.fromhex(write["payload"]))
+                write["request"] = request.hex(" ")
+
+                after = await self._read_locked(client, port, [PARAM_SCHEDULE])
+                after_block = find_block(after.get("blocks", []), PARAM_SCHEDULE)
+            finally:
+                if temporary and not self._keep_connected:
+                    await self._disconnect()
+
+            after_times = parse_schedule(after_block) if after_block is not None else None
+            result = {
+                "address": self._address,
+                "port": port,
+                "requested": [on, off],
+                "before": list(parse_schedule(current)),
+                "write": write,
+                "after": list(after_times) if after_times else None,
+            }
+            result["success"] = after_times == (on, off)
+            _LOGGER.info("set_schedule result: %s", result)
             return result

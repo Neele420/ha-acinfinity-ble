@@ -9,7 +9,7 @@ While the regulation switch is off it still computes what it would do
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import date, timedelta
 import logging
 import time
 from typing import Any
@@ -18,7 +18,10 @@ from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
+from homeassistant.util import dt as dt_util
+
 from .climate_logic import DEFAULT_PHASE, PHASES, Decision, Readings, Settings, decide, leaf_vpd
+from . import light_logic as ll
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +42,9 @@ CONF_OUTSIDE_CO2 = "outside_co2"
 CONF_LIGHT = "light"
 CONF_FAN = "fan"
 CONF_DEHUMIDIFIER = "dehumidifier"
+CONF_LIGHT_CONTROLLER = "light_controller"  # config entry id of the controller with the LED
+CONF_LIGHT_PORT = "light_port"
+LIGHT_READ_INTERVAL = 600  # s between schedule reads
 
 # settings that every phase sets; the rest is independent of the phase
 PHASE_KEYS = ("vpd_target", "rh_max", "temp_max", "temp_min_day", "temp_min_night")
@@ -59,6 +65,22 @@ class Regulator:
         self._dehum_since: float | None = None  # wall clock
         self._missing_since: float | None = None  # monotonic
         self._emergency_logged = False
+        # light control (only with a light controller configured)
+        self.light_program = "12_12"
+        self.light_on = 13 * 60
+        self.light_off = 1 * 60
+        self.autoflower = False
+        self.shift_active = False
+        self.shift_target = 22 * 60
+        self.shift_step = 30
+        self.light_state: dict[str, Any] | None = None
+        self.light_error: str | None = None
+        self.light_last_result: str | None = None
+        self.suggestion: int | None = None
+        self.suggestion_info: dict[str, Any] = {}
+        self._suggestion_day: date | None = None
+        self._last_light_read = 0.0
+        self._last_shift_day: date | None = None
         self.phase = DEFAULT_PHASE
         self.values: dict[str, float] = {**PHASES[DEFAULT_PHASE], **GENERAL_DEFAULTS}
         self.decision: Decision | None = None
@@ -222,11 +244,14 @@ class Regulator:
             leaf_offset=v["leaf_offset"],
             energy_saving=self.energy_saving,
             dew_protection=self.dew_protection,
+            drying=self.phase == "drying",
         )
 
     # -- cycle -------------------------------------------------------------
     async def _async_tick(self, _now: Any = None) -> None:
         await self.async_run()
+        if self.light_configured:
+            await self._async_light_tick()
 
     async def async_run(self) -> None:
         readings, notes = self.readings()
@@ -281,3 +306,129 @@ class Regulator:
             except Exception as err:  # noqa: BLE001
                 self.last_error = f"Entfeuchter: {err}"
                 _LOGGER.warning("Switching %s failed: %s", self.config[CONF_DEHUMIDIFIER], err)
+
+    # -- light ---------------------------------------------------------------
+    @property
+    def light_configured(self) -> bool:
+        return bool(self.config.get(CONF_LIGHT_CONTROLLER) and self.config.get(CONF_LIGHT_PORT))
+
+    def _light_connection(self):
+        entry = self.hass.config_entries.async_get_entry(self.config.get(CONF_LIGHT_CONTROLLER) or "")
+        if entry is None or not hasattr(entry, "runtime_data") or not hasattr(entry.runtime_data, "connection"):
+            return None
+        return entry.runtime_data.connection
+
+    @property
+    def light_port(self) -> int:
+        return int(self.config.get(CONF_LIGHT_PORT) or 1)
+
+    def light_target(self) -> ll.Target:
+        return ll.target_for(self.light_program, self.light_on, self.light_off)
+
+    @property
+    def recommended_program(self) -> str:
+        return ll.recommended_program(self.phase, self.autoflower)
+
+    async def async_read_light(self) -> None:
+        connection = self._light_connection()
+        if connection is None:
+            self.light_error = "Controller nicht geladen"
+            return
+        try:
+            self.light_state = await connection.async_read_light(self.light_port)
+            self.light_error = None
+        except Exception as err:  # noqa: BLE001
+            self.light_error = f"Lesen fehlgeschlagen: {err}"
+        self._last_light_read = time.monotonic()
+        self._notify()
+
+    async def async_apply_light(self, force: bool = False) -> None:
+        """Write program and times to the controller (button)."""
+        from .light_control import async_apply
+
+        connection = self._light_connection()
+        if connection is None:
+            raise RuntimeError("Der Controller mit der LED ist nicht geladen")
+        result = await async_apply(connection, self.light_port, self.light_target(), force)
+        self.light_state = result["after"]
+        self.light_last_result = f"{dt_util.now():%d.%m. %H:%M}: {result['target']} übertragen"
+        self._notify()
+
+    async def _async_light_tick(self) -> None:
+        connection = self._light_connection()
+        if connection is None:
+            return
+        if connection.connected and time.monotonic() - self._last_light_read >= LIGHT_READ_INTERVAL:
+            await self.async_read_light()
+        today = dt_util.now().date()
+        if self._suggestion_day != today:
+            self._suggestion_day = today
+            self.hass.async_create_task(self._async_update_suggestion())
+        await self._async_shift_step(today)
+
+    async def _async_shift_step(self, today: date) -> None:
+        """One step per day, written during the light phase."""
+        state = self.light_state
+        if not self.shift_active or self._last_shift_day == today or not state or state.get("mode") != "schedule":
+            return
+        on, off = state.get("on"), state.get("off")
+        if on is None or off is None:
+            return
+        now = dt_util.now().hour * 60 + dt_util.now().minute
+        since_on = (now - on) % ll.DAY
+        if not ll.SHIFT_DELAY <= since_on < ll.SHIFT_DELAY + 30 or since_on >= ll.light_minutes(on, off):
+            return
+        self._last_shift_day = today
+        step = ll.shift_step(on, off, self.shift_target, self.shift_step)
+        if step is None:
+            self.shift_active = False
+            self.light_last_result = f"{dt_util.now():%d.%m. %H:%M}: Verschiebung fertig, Licht an {ll.fmt(on)}"
+            self._notify()
+            return
+        from .light_control import async_apply
+
+        try:
+            result = await async_apply(self._light_connection(), self.light_port, ll.Target("schedule", *step))
+        except Exception as err:  # noqa: BLE001
+            self.light_error = f"Verschieben fehlgeschlagen: {err}"
+            _LOGGER.warning("Light shift failed: %s", err)
+            self._notify()
+            return
+        self.light_state = result["after"]
+        self.light_on = step[0]
+        if self.light_program == "custom":
+            self.light_off = step[1]
+        if step[0] == self.shift_target:
+            self.shift_active = False
+        self.light_last_result = f"{dt_util.now():%d.%m. %H:%M}: verschoben auf {ll.fmt(step[0])}–{ll.fmt(step[1])}"
+        self._notify()
+
+    async def _async_update_suggestion(self) -> None:
+        """Coolest light window from the outside (room) temperature of the last 7 days."""
+        sensor = self.config.get(CONF_OUTSIDE_TEMP)
+        hours = ll.LIGHT_HOURS.get(self.light_program) or ll.light_minutes(self.light_on, self.light_off) // 60
+        if not sensor or not hours:
+            self.suggestion, self.suggestion_info = None, {"reason": "kein Raumsensor oder keine Lichtdauer"}
+            return
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.statistics import statistics_during_period
+
+            start = dt_util.utcnow() - timedelta(days=7)
+            stats = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period, self.hass, start, None, {sensor}, "hour", None, {"mean"}
+            )
+        except Exception as err:  # noqa: BLE001
+            self.suggestion, self.suggestion_info = None, {"reason": f"keine Statistik: {err}"}
+            return
+        buckets: dict[int, list[float]] = {}
+        for row in stats.get(sensor, []):
+            if row.get("mean") is None:
+                continue
+            start_ts = row["start"]
+            hour = dt_util.as_local(dt_util.utc_from_timestamp(start_ts if start_ts < 1e11 else start_ts / 1000)).hour
+            buckets.setdefault(hour, []).append(row["mean"])
+        means = {h: sum(v) / len(v) for h, v in buckets.items()}
+        self.suggestion, self.suggestion_info = ll.coolest_start(means, hours)
+        self.suggestion_info["light_hours"] = hours
+        self._notify()

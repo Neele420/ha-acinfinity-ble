@@ -133,3 +133,21 @@ def test_mode_write_refuses_other_modes():
             pr.build_mode_write(1, mode, 1)
     with pytest.raises(ValueError):
         pr.build_mode_write(0, 7, 1)
+
+
+def test_schedule_block():
+    assert p.parse_schedule(bytes.fromhex("0d000100")) == (780, 60)
+    assert p.parse_schedule(bytes.fromhex("ffff0100")) == (None, 60)
+    assert p.parse_schedule(bytes.fromhex("1900")) is None
+    assert p.parse_schedule(bytes.fromhex("19000100")) is None  # hour 25
+    frame = p.build_schedule_write(1, 780, 60, 0x1234)
+    parsed = p.parse_frame(frame)
+    assert parsed.command == p.CMD_WRITE and parsed.header_crc_ok and parsed.body_crc_ok
+    assert parsed.payload == bytes.fromhex("17040d000100ff01")
+    import pytest
+    with pytest.raises(ValueError):
+        p.build_schedule_write(1, 780, 780, 1)
+    with pytest.raises(ValueError):
+        p.build_schedule_write(1, 1440, 60, 1)
+    with pytest.raises(ValueError):
+        p.build_schedule_write(0, 780, 60, 1)

@@ -1,6 +1,9 @@
 {
   "domain": "acinfinity_ble",
   "name": "AC Infinity BLE",
+  "after_dependencies": [
+    "recorder"
+  ],
   "bluetooth": [
     {
       "manufacturer_id": 2306,
@@ -19,5 +22,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/Neele420/ha-acinfinity-ble/issues",
   "requirements": [],
-  "version": "0.3.8"
+  "version": "0.4.0"
 }

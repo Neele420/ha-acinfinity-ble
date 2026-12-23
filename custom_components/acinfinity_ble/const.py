@@ -19,3 +19,8 @@ ATTR_SPEED = "speed"
 
 SERVICE_SET_PORT_MODE = "set_port_mode"
 ATTR_MODE = "mode"
+
+SERVICE_SET_SCHEDULE = "set_schedule"
+ATTR_LIGHT_ON = "light_on"
+ATTR_LIGHT_OFF = "light_off"
+ATTR_FORCE = "force"

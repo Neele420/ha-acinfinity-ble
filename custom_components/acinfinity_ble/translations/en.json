@@ -32,7 +32,9 @@
           "outside_co2": "Outside air CO2",
           "light": "Light (on/off or brightness)",
           "fan": "Exhaust fan speed (number entity)",
-          "dehumidifier": "Dehumidifier (switch)"
+          "dehumidifier": "Dehumidifier (switch)",
+          "light_controller": "Controller with the light (for light control)",
+          "light_port": "Port of the light"
         }
       }
     },
@@ -97,6 +99,12 @@
       },
       "dew_point": {
         "name": "Dew point"
+      },
+      "light_schedule": {
+        "name": "Light schedule (controller)"
+      },
+      "light_suggestion": {
+        "name": "Suggested light start"
       }
     },
     "switch": {
@@ -111,6 +119,12 @@
       },
       "dew_protection": {
         "name": "Dew point protection"
+      },
+      "autoflower": {
+        "name": "Autoflower"
+      },
+      "shift_active": {
+        "name": "Shift light phase"
       }
     },
     "number": {
@@ -146,6 +160,9 @@
       },
       "leaf_offset": {
         "name": "Leaf temperature offset"
+      },
+      "shift_step": {
+        "name": "Shift step per day"
       }
     },
     "select": {
@@ -157,8 +174,36 @@
           "vegetative": "Vegetative",
           "early_flower": "Flower week 1–4 (stretch)",
           "mid_flower": "Flower week 5–7 (bulk)",
-          "late_flower": "Ripening (week 8+)"
+          "late_flower": "Ripening (week 8+)",
+          "drying": "Drying"
         }
+      },
+      "light_program": {
+        "name": "Light program",
+        "state": {
+          "18_6": "18/6 vegetative",
+          "12_12": "12/12 flower",
+          "20_4": "20/4 autoflower",
+          "24_0": "24/0 always on",
+          "off": "Off (drying)",
+          "custom": "Custom times"
+        }
+      }
+    },
+    "time": {
+      "light_on": {
+        "name": "Light on"
+      },
+      "light_off": {
+        "name": "Light off"
+      },
+      "shift_target": {
+        "name": "Shift target light on"
+      }
+    },
+    "button": {
+      "apply_light": {
+        "name": "Apply light to controller"
       }
     }
   },
@@ -216,6 +261,32 @@
           "description": "Off, On or Schedule."
         }
       }
+    },
+    "set_schedule": {
+      "name": "Set schedule",
+      "description": "Writes the on and off time of a port's schedule and verifies them by reading back. Refuses if the light would switch at once, unless forced.",
+      "fields": {
+        "config_entry": {
+          "name": "Controller",
+          "description": "Controller"
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port"
+        },
+        "light_on": {
+          "name": "Light on",
+          "description": "Light on"
+        },
+        "light_off": {
+          "name": "Light off",
+          "description": "Light off"
+        },
+        "force": {
+          "name": "Force",
+          "description": "Force"
+        }
+      }
     }
   },
   "options": {
@@ -233,7 +304,9 @@
           "outside_co2": "Outside air CO2",
           "light": "Light (on/off or brightness)",
           "fan": "Exhaust fan speed (number entity)",
-          "dehumidifier": "Dehumidifier (switch)"
+          "dehumidifier": "Dehumidifier (switch)",
+          "light_controller": "Controller with the light (for light control)",
+          "light_port": "Port of the light"
         }
       }
     }

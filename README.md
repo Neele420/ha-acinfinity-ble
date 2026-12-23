@@ -9,7 +9,7 @@
 
 Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **Controller AI+ / CTR89Q**) from Home Assistant, without the AC Infinity cloud.
 
-> **Status: v0.3.8. Two controller writes only: the fan speed of a port's On setting (`set_fan_speed`) and switching a port to Off, On or Schedule (`set_port_mode`).** Nothing else is ever written (no schedule times, WiFi, reset or firmware commands).
+> **Status: v0.4.0. Three controller writes only: the fan speed of a port's On setting (`set_fan_speed`), switching a port to Off, On or Schedule (`set_port_mode`) and the schedule's on/off time (`set_schedule`).** Every write is verified by reading back. Nothing else is ever written (no WiFi, settings, reset or firmware commands).
 > Passive sensors from BLE advertisements and a `read_port` action that sends a single **read** request.
 > This version contains no write commands, so it cannot change controller settings.
 > The protocol notes in [`docs/PROTOCOL.de.md`](docs/PROTOCOL.de.md) (German) come from analysing the official Android app for interoperability purposes.
@@ -30,6 +30,7 @@ Local Bluetooth control of **AC Infinity UIS controllers** (starting with the **
 | **Port N speed** (number, slider 0–10) | one per port, **disabled by default**: enable the ports that drive a fan, and rename them in Home Assistant (the controller does not store the port names set in the app). Read every minute while *Keep connected* is on, written via `set_fan_speed` logic |
 | `acinfinity_ble.set_fan_speed` | one of two writes: reads the On byte of a port, changes only the speed (0–10), writes it back and reads it again to verify. Fails with an error if the read-back does not match |
 | `acinfinity_ble.set_port_mode` | the second write: switches a port to **Off, On or Schedule** only. The stored settings of every mode (speed, schedule times) are not written. Reads the mode before and after and fails if it did not change |
+| `acinfinity_ble.set_schedule` | the third write: sets the **on and off time** of a port's schedule (block `0x17`) and verifies it by reading back. The active mode is not changed. Refuses if the light would switch on or off at once (unless `force`) |
 | `acinfinity_ble.read_port` | GATT read request, returns decoded blocks and fires `acinfinity_ble_response` |
 | **Keep connected** switch | keeps the GATT connection open (default on). Switch it off if the AC Infinity app needs to connect via Bluetooth |
 | Controller / probe temperature, humidity, VPD | status packets pushed about once a second while connected |
@@ -73,6 +74,26 @@ How it decides, once a minute:
 - **Energy saving** (default on): a fan uses far less power than a dehumidifier, so the exhaust goes first. The dehumidifier only starts when humidity is above the maximum **and** the outside air is not drier or the exhaust has run at its maximum for 10 minutes, or in an emergency (5 % above the maximum). A low VPD alone never starts it, and it stops 3 % below the maximum.
 - **Dew point protection** (default on): without light the space cools towards the outside air temperature. If the inside dew point gets within 2 °C of it, water could condense on cool surfaces, so this counts like humidity above the maximum, ahead of time and without knowing the light schedule. Within 0.5 °C it is an emergency for the dehumidifier.
 - **Emergency mode:** if neither the inside sensors nor their fallbacks deliver values for 10 minutes, the exhaust goes to its maximum and the dehumidifier cycles 20 minutes on, 20 minutes off. The reason sensor shows "Notbetrieb", and the log gets a warning. As soon as values return, normal regulation takes over. Before those 10 minutes nothing is changed.
+
+## Light control (v0.4)
+
+Configure **Controller with the light** and **Port of the light** in the options of a regulation. The schedule keeps running **on the controller**: Home Assistant only writes the times, so the light keeps its rhythm when Home Assistant or Bluetooth are down.
+
+| Entity | Purpose |
+|---|---|
+| **Light program** | 18/6, 12/12, 20/4, 24/0 (port mode On), Off (drying, port mode Off), custom times. The attribute `recommended` shows the program for the current phase (12/12 in flower, 20/4 with *Autoflower*) |
+| **Light on**, **Light off** | start time; the off time follows from the program, or is set freely with *custom times* |
+| **Apply light to controller** (button) | writes program and times. Nothing is written before it is pressed, and a phase change never changes the light |
+| **Light schedule (controller)** | what the controller really has stored, read every 10 minutes |
+| **Autoflower** | changes the recommended program in flower to 20/4 |
+| **Shift light phase**, **Shift target light on**, **Shift step per day** | moves the light window step by step (5–60 min per day) to a new start time. On and off move together, so the dark period keeps its length. The step is written 90 minutes after light on, which never shortens a dark period. Switches itself off when the target is reached |
+| **Suggested light start** | the start time whose light window had the coolest room air (outside temperature sensor) over the last 7 days, or "egal" if it makes less than 0.5 °C difference. Changes nothing |
+
+**Dark period guard:** a write that would switch the light **on** at once (breaking the dark period of a flowering plant) or **off** at once is refused. Apply such a change at a time when the light state stays the same, e.g. switching 12/12 to 18/6 during the light phase.
+
+## Drying phase (v0.4)
+
+The phase **Drying** regulates for the "60/60" rule: about 18–21 °C and 55–62 % humidity. VPD, leaf offset and CO2 do not apply. Above the maximum the exhaust and dehumidifier work as usual; **below 55 %** the exhaust goes to its minimum and the dehumidifier stops, so the harvest does not dry too fast. Use it with the light program *Off*.
 
 ## License
 
