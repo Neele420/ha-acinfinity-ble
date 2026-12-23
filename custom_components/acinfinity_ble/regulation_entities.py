@@ -295,6 +295,7 @@ async def async_setup_sensor(entry: ConfigEntry, async_add_entities: AddEntities
 from datetime import time as dt_time  # noqa: E402
 
 from homeassistant.components.button import ButtonEntity  # noqa: E402
+from homeassistant.components.number import NumberEntity  # noqa: E402
 from homeassistant.components.time import TimeEntity  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
@@ -423,6 +424,39 @@ class ShiftStepNumber(RegulationEntity, RestoreNumber):
         self._regulator._notify()
 
 
+class LedLevelNumber(RegulationEntity, NumberEntity):
+    """LED level as stored on the controller; writing changes only that level."""
+
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_min_value = 1
+    _attr_native_max_value = 10
+    _attr_native_step = 1
+
+    def __init__(self, entry: ConfigEntry, key: str, on_mode: bool) -> None:
+        super().__init__(entry, key)
+        self._on_mode = on_mode
+
+    @property
+    def available(self) -> bool:
+        state = self._regulator.light_state
+        return state is not None and state.get(self._state_key) is not None
+
+    @property
+    def _state_key(self) -> str:
+        return "on_level" if self._on_mode else "level"
+
+    @property
+    def native_value(self) -> float | None:
+        state = self._regulator.light_state
+        return state.get(self._state_key) if state else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        try:
+            await self._regulator.async_set_led_level(int(value), self._on_mode)
+        except RuntimeError as err:
+            raise HomeAssistantError(str(err)) from err
+
+
 class ApplyLightButton(RegulationEntity, ButtonEntity):
     """Write program and times to the controller, refusing if the light would switch at once."""
 
@@ -467,6 +501,8 @@ class LightScheduleSensor(RegulationEntity, SensorEntity):
             planned = f"ungültig: {err}"
         return {
             "mode": state.get("mode"),
+            "led_level": state.get("level"),
+            "led_on_level": state.get("on_level"),
             "light_on": ll.fmt(on) if on is not None else None,
             "light_off": ll.fmt(off) if off is not None else None,
             "light_hours": round(ll.light_minutes(on, off) / 60, 2) if on is not None and off is not None else None,
@@ -512,7 +548,11 @@ def light_entities(entry: ConfigEntry, platform: str) -> list:
             _FlagSwitch(entry, "autoflower", "autoflower"),
             _FlagSwitch(entry, "shift_active", "shift_active", config=False),
         ],
-        "number": lambda: [ShiftStepNumber(entry)],
+        "number": lambda: [
+            ShiftStepNumber(entry),
+            LedLevelNumber(entry, "led_level", on_mode=False),
+            LedLevelNumber(entry, "led_on_level", on_mode=True),
+        ],
         "button": lambda: [ApplyLightButton(entry)],
         "sensor": lambda: [LightScheduleSensor(entry), LightSuggestionSensor(entry)],
     }[platform]()

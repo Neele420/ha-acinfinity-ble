@@ -151,3 +151,20 @@ def test_schedule_block():
         p.build_schedule_write(1, 1440, 60, 1)
     with pytest.raises(ValueError):
         p.build_schedule_write(0, 780, 60, 1)
+
+
+def test_auto_level_write_keeps_on_level():
+    # LED port: on byte 0x59 = On level 5, schedule level 9 (set in the vendor app)
+    assert p.on_byte_auto_level(0x59) == 9 and p.on_byte_speed(0x59) == 5
+    parsed = p.parse_frame(p.build_auto_level_write(1, 0x59, 10, 7))
+    assert parsed.payload == bytes.fromhex("12015aff01")
+    import pytest
+    for bad in (0, 11):
+        with pytest.raises(ValueError):
+            p.build_auto_level_write(1, 0x59, bad, 7)
+
+
+def test_write_result_port_1_is_not_a_failure():
+    assert p.write_result_ok(bytes.fromhex("1700ff01"))
+    assert p.write_result_ok(bytes.fromhex("1200ff01"))
+    assert not p.write_result_ok(bytes.fromhex("1701ff01"))

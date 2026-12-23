@@ -232,3 +232,9 @@ Hinweis: In v0.1.1–v0.2.2 waren Sonde und Controller vertauscht. Die Temperatu
 Aus `s12.setModelData` der App (Arbeitsmodus 7): `17 04 <an hh> <an mm> <aus hh> <aus mm>`, dann `FF <Port>`, Befehl 3. `FF FF` bedeutet „keine Ein-“ bzw. „keine Ausschaltzeit“. Gelesen wird derselbe Block, zum Beispiel `0d 00 01 00` = 13:00–01:00. Die Integration schreibt nur diesen Block und prüft das Ergebnis durch Zurücklesen; der aktive Modus bleibt unverändert.
 
 Die Helligkeit im App-Code (`addBrightness`, Block `0x21`) ist die **Display-Helligkeit des Controllers**, nicht die LED-Stufe. Die Sonnenaufgangs-Rampe steht im Einstellungsblock `0x28` (Bit 4 = an, 12 Bit Dauer); beides wird nicht geschrieben.
+
+## LED-Stufe (Block `0x12`, ab v0.4.1)
+
+Das Byte von Block `0x12` enthält zwei Stufen: Das **obere Halbbyte** ist die Stufe im Modus **On**, das **untere** die Stufe der **automatischen Modi** (Zeitplan, vermutlich auch Timer und Cycle). Am LED-Port eines CTR89Q bestätigt: Im Zeitplan zeigte das Display Stufe 10 bei `5a`. Nach dem Ändern der Stufe in der App von 10 auf 9 stand `59` da, und sonst hatte sich in den Blöcken nichts geändert. Die Integration schreibt jeweils nur ein Halbbyte und prüft per Zurücklesen, dass das andere unverändert blieb.
+
+Die Antwort auf einen Schreibbefehl besteht aus Paaren `<Block> <Status>`, gefolgt von `FF <Port>`. Bis v0.4.0 wurde die Portnummer 1 fälschlich als Fehlerstatus gelesen.

@@ -289,6 +289,30 @@ def build_on_speed_write(port: int, current_on_byte: int, speed: int, sequence: 
     return build_frame(CMD_WRITE, payload, sequence)
 
 
+# The level a port runs at in the automatic modes (Schedule, also Timer and
+# Cycle) is the low nibble of the same byte. Verified on the LED port of a
+# CTR89Q: the display showed level 10 in Schedule with on byte 0x5a, and
+# changing the level in the vendor app from 10 to 9 turned the byte into 0x59
+# and changed nothing else. The high nibble is the level of the On mode.
+
+
+def on_byte_auto_level(on_byte: int) -> int:
+    return on_byte & 0x0F
+
+
+def build_auto_level_write(port: int, current_on_byte: int, level: int, sequence: int) -> bytes:
+    """Frame that changes only the automatic-mode level (low nibble) of the On block of `port`."""
+    if not 1 <= port <= 16:
+        raise ValueError(f"invalid port {port}")
+    if not 1 <= level <= MAX_SPEED:
+        raise ValueError(f"invalid level {level}")
+    if not 0 <= current_on_byte <= 0xFF:
+        raise ValueError(f"invalid on byte {current_on_byte}")
+    new_byte = (current_on_byte & 0xF0) | level
+    payload = bytes((PARAM_ON, 0x01, new_byte, PARAM_END, port))
+    return build_frame(CMD_WRITE, payload, sequence)
+
+
 # Modes that may be written. Their settings (on speed, schedule times) are
 # stored on the controller and are not touched by switching the mode.
 WRITABLE_MODES: dict[str, int] = {"off": 1, "on": 2, "schedule": 7}
@@ -305,8 +329,16 @@ def build_mode_write(port: int, mode: int, sequence: int) -> bytes:
 
 
 def write_result_ok(payload: bytes) -> bool:
-    """The app's checkResult(): every second byte is a status, 1 means failure."""
-    return all(payload[i] != 1 for i in range(1, len(payload), 2))
+    """<block id> <status> pairs up to FF <port>; a status of 1 means failure.
+
+    The trailing FF <port> is not a status (port 1 used to read as a failure).
+    """
+    for i in range(0, len(payload) - 1, 2):
+        if payload[i] == PARAM_END:
+            break
+        if payload[i + 1] == 1:
+            return False
+    return True
 
 
 def find_block(blocks: list[dict], param_id: int) -> bytes | None:

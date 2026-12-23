@@ -30,6 +30,7 @@ from .protocol import (
     PARAM_SCHEDULE,
     PORT_MODES,
     WRITE_UUID,
+    build_auto_level_write,
     build_mode_write,
     build_on_speed_write,
     build_read_request,
@@ -37,6 +38,7 @@ from .protocol import (
     expected_frame_length,
     find_block,
     is_status_packet,
+    on_byte_auto_level,
     on_byte_speed,
     parse_frame,
     parse_schedule,
@@ -272,8 +274,30 @@ class ACInfinityConnection:
         """Change only the speed nibble of the On block of `port`.
 
         Reads the current On byte first, writes it back with the new speed and
-        reads it again to verify. This is the only write this integration does.
+        reads it again to verify. The level of the automatic modes is kept.
         """
+        current, write, after_byte = await self._async_write_on_byte(
+            port, lambda on_byte, seq: build_on_speed_write(port, on_byte, speed, seq)
+        )
+        result = {
+            "address": self._address,
+            "port": port,
+            "speed_requested": speed,
+            "on_byte_before": f"{current[0]:02x}",
+            "speed_before": on_byte_speed(current[0]),
+            "write": write,
+            "on_byte_after": after_byte.hex() if after_byte else None,
+            "speed_after": on_byte_speed(after_byte[0]) if after_byte else None,
+        }
+        # the level of the automatic modes (low nibble) must be untouched
+        result["success"] = (
+            result["speed_after"] == speed and after_byte is not None and (after_byte[0] & 0x0F) == (current[0] & 0x0F)
+        )
+        _LOGGER.info("set_fan_speed result: %s", result)
+        return result
+
+    async def _async_write_on_byte(self, port: int, make_request) -> tuple[bytes, dict[str, Any], bytes | None]:
+        """Read the On byte of `port`, write make_request(on_byte, seq), read it back."""
         async with self._lock:
             temporary = not self.connected
             client = await self._ensure_connected()
@@ -286,7 +310,7 @@ class ACInfinityConnection:
                     raise RuntimeError(f"port {port} returned no On block: {before['blocks']}")
 
                 sequence = self._next_sequence()
-                request = build_on_speed_write(port, current[0], speed, sequence)
+                request = make_request(current[0], sequence)
                 raw, notifications = await self._transact(client, request)
                 if raw is None:
                     write: dict[str, Any] = {"error": "no response to write", "notifications": notifications}
@@ -300,20 +324,29 @@ class ACInfinityConnection:
             finally:
                 if temporary and not self._keep_connected:
                     await self._disconnect()
+        return current, write, after_byte
 
-            result = {
-                "address": self._address,
-                "port": port,
-                "speed_requested": speed,
-                "on_byte_before": f"{current[0]:02x}",
-                "speed_before": on_byte_speed(current[0]),
-                "write": write,
-                "on_byte_after": after_byte.hex() if after_byte else None,
-                "speed_after": on_byte_speed(after_byte[0]) if after_byte else None,
-            }
-            result["success"] = result["speed_after"] == speed
-            _LOGGER.info("set_fan_speed result: %s", result)
-            return result
+    async def async_set_auto_level(self, port: int, level: int) -> dict[str, Any]:
+        """Change only the level of the automatic modes (Schedule) of `port`, verified by reading back."""
+        current, write, after_byte = await self._async_write_on_byte(
+            port, lambda on_byte, seq: build_auto_level_write(port, on_byte, level, seq)
+        )
+        result = {
+            "address": self._address,
+            "port": port,
+            "level_requested": level,
+            "on_byte_before": f"{current[0]:02x}",
+            "level_before": on_byte_auto_level(current[0]),
+            "write": write,
+            "on_byte_after": after_byte.hex() if after_byte else None,
+            "level_after": on_byte_auto_level(after_byte[0]) if after_byte and len(after_byte) == 1 else None,
+        }
+        # the On level (high nibble) must be untouched
+        result["success"] = (
+            result["level_after"] == level and after_byte is not None and (after_byte[0] >> 4) == (current[0] >> 4)
+        )
+        _LOGGER.info("set_auto_level result: %s", result)
+        return result
 
     async def async_set_port_mode(self, port: int, mode: int) -> dict[str, Any]:
         """Switch the active mode of `port` to Off, On or Schedule.
@@ -362,13 +395,17 @@ class ACInfinityConnection:
 
     async def async_read_light(self, port: int) -> dict[str, Any]:
         """Mode and schedule times of `port` in one read."""
-        result = await self.async_read(port, [PARAM_MODE, PARAM_SCHEDULE])
+        result = await self.async_read(port, [PARAM_MODE, PARAM_ON, PARAM_SCHEDULE])
         if "error" in result or not (result.get("header_crc_ok") and result.get("body_crc_ok")):
             raise RuntimeError(f"could not read port {port}: {result}")
         mode = find_block(result["blocks"], PARAM_MODE)
         sched = find_block(result["blocks"], PARAM_SCHEDULE)
+        on_block = find_block(result["blocks"], PARAM_ON)
+        on_byte = on_block[0] if on_block is not None and len(on_block) == 1 else None
         times = parse_schedule(sched) if sched is not None else None
         return {
+            "level": on_byte_auto_level(on_byte) if on_byte is not None else None,
+            "on_level": on_byte_speed(on_byte) if on_byte is not None else None,
             "mode": PORT_MODES.get(mode[0], f"unknown_{mode[0]}") if mode else None,
             "on": times[0] if times else None,
             "off": times[1] if times else None,

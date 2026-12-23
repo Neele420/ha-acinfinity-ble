@@ -342,6 +342,21 @@ class Regulator:
         self._last_light_read = time.monotonic()
         self._notify()
 
+    async def async_set_led_level(self, level: int, on_mode: bool = False) -> None:
+        """Set the LED level of Schedule (default) or of the On mode (24/0), verified by reading back."""
+        connection = self._light_connection()
+        if connection is None:
+            raise RuntimeError("Der Controller mit der LED ist nicht geladen")
+        if on_mode:
+            result = await connection.async_set_on_speed(self.light_port, level)
+        else:
+            result = await connection.async_set_auto_level(self.light_port, level)
+        if not result.get("success"):
+            raise RuntimeError(f"LED-Stufe nicht bestätigt: {result}")
+        what = "Stufe dauerhaft an" if on_mode else "LED-Stufe"
+        self.light_last_result = f"{dt_util.now():%d.%m. %H:%M}: {what} {level} übertragen"
+        await self.async_read_light()
+
     async def async_apply_light(self, force: bool = False) -> None:
         """Write program and times to the controller (button)."""
         from .light_control import async_apply
