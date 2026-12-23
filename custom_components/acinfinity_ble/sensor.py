@@ -20,6 +20,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPressure, UnitOfRatio, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -123,18 +124,26 @@ async def async_setup_entry(
         for port in range(1, ports + 1)
     )
 
-    # once connected, learn the device types (names) and enable occupied ports
-    done = False
+    # on every new connection and once an hour: learn the device types (names)
+    # and enable the sensors of newly occupied ports
+    was_connected = False
 
     @callback
-    def _connected() -> None:
-        nonlocal done
-        if not done and entry.runtime_data.connection.connected:
-            done = True
+    def _connection_changed() -> None:
+        nonlocal was_connected
+        connected = entry.runtime_data.connection.connected
+        if connected and not was_connected:
+            hass.async_create_task(_async_discover_ports(hass, entry))
+        was_connected = connected
+
+    @callback
+    def _hourly(_now) -> None:
+        if entry.runtime_data.connection.connected:
             hass.async_create_task(_async_discover_ports(hass, entry))
 
-    entry.async_on_unload(entry.runtime_data.connection.async_add_listener(_connected))
-    _connected()
+    entry.async_on_unload(entry.runtime_data.connection.async_add_listener(_connection_changed))
+    entry.async_on_unload(async_track_time_interval(hass, _hourly, timedelta(hours=1)))
+    _connection_changed()
 
 
 class ACInfinitySensor(
@@ -278,7 +287,11 @@ class ACInfinityPortLevel(SensorEntity):
 
 
 async def _async_discover_ports(hass: HomeAssistant, entry: ACInfinityConfigEntry) -> None:
-    """Store the device type of every port; enable the level sensor of occupied ports once."""
+    """Store the device type of every port and enable the level sensor of newly occupied ports.
+
+    A port counts as newly occupied the first time ever, or when it was empty
+    before. Sensors the user disabled are never touched.
+    """
     connection = entry.runtime_data.connection
     try:
         ports = await connection.async_read_ports()
@@ -286,18 +299,19 @@ async def _async_discover_ports(hass: HomeAssistant, entry: ACInfinityConfigEntr
         return
     types = {str(p): info["type"] for p, info in ports.items()}
     data = dict(entry.data)
-    changed = data.get("port_types") != types
+    previous = data.get("port_types") or {}
+    changed = previous != types
     first = not data.get("ports_auto_enabled")
-    if first:
-        registry = er.async_get(hass)
-        for port, info in ports.items():
-            if info["type"] == PORT_EMPTY:
-                continue
+    registry = er.async_get(hass)
+    for port, info in ports.items():
+        if info["type"] == PORT_EMPTY:
+            continue
+        if first or previous.get(str(port), PORT_EMPTY) == PORT_EMPTY:
             entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.unique_id}-port{port}-level_now")
             reg_entry = registry.async_get(entity_id) if entity_id else None
             if reg_entry and reg_entry.disabled_by == er.RegistryEntryDisabler.INTEGRATION:
                 registry.async_update_entity(entity_id, disabled_by=None)
-        data["ports_auto_enabled"] = True
+    data["ports_auto_enabled"] = True
     if changed or first:
         data["port_types"] = types
         hass.config_entries.async_update_entry(entry, data=data)
