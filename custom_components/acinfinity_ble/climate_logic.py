@@ -22,6 +22,9 @@ Principles:
   If the inside dew point gets within DEW_MARGIN of it, water could condense
   on cool surfaces, so this counts like humidity above the maximum. It works
   ahead of time, without knowing the light schedule.
+- Exhaust after-run: while the dehumidifier pauses after switching off, the
+  exhaust goes straight to its maximum, but only if the outside air is
+  measurably drier and it is not too cold.
 - Compressor protection: once switched, the dehumidifier keeps its state for
   DEHUM_MIN_ON (on) or DEHUM_MIN_OFF (off), emergencies included. A compressor
   restarted too soon starts against pressure and draws a large inrush current.
@@ -70,7 +73,7 @@ DEW_MARGIN = 2.0  # degC the inside dew point must stay below the coldest expect
 DEW_EMERGENCY = 0.5  # degC: condensation is imminent
 FAN_MAX_WAIT = 600  # s the fan must run at its maximum before the dehumidifier helps (saving)
 DEHUM_MIN_ON = 900  # s a started dehumidifier keeps running
-DEHUM_MIN_OFF = 600  # s a stopped dehumidifier stays off (compressor pause)
+DEHUM_MIN_OFF = 360  # s a stopped dehumidifier stays off (compressor pause)
 BLIND_DELAY = 600  # s without inside values before emergency mode starts
 BLIND_ON = 1200  # s dehumidifier on per cycle in emergency mode
 BLIND_OFF = 1200  # s dehumidifier off per cycle in emergency mode
@@ -322,6 +325,31 @@ def decide(r: Readings, s: Settings) -> Decision:
         elif not r.dehumidifier_on and secs < DEHUM_MIN_OFF:
             wanted = dehum_note or "zu feucht"
             dehum, dehum_note = False, f"{wanted}; Kompressorpause, an in {_minutes(DEHUM_MIN_OFF - secs)}"
+    # exhaust after-run: when the dehumidifier stops, the water on its cold coil
+    # evaporates again and its heat is gone, so humidity jumps within minutes.
+    # During the compressor pause the exhaust goes straight to its maximum, but
+    # only if the outside air is measurably drier and it is not too cold.
+    switching_off = r.dehumidifier_on is True and dehum is False
+    in_pause = (
+        r.dehumidifier_on is False
+        and r.dehumidifier_seconds is not None
+        and r.dehumidifier_seconds < DEHUM_MIN_OFF
+    )
+    really_drier = ah_outside is not None and ah_outside < ah_inside - AH_MARGIN
+    after_run = (
+        (switching_off or in_pause)
+        and really_drier
+        and not s.drying
+        and r.inside_temp >= temp_min
+        and current is not None
+    )
+    if after_run:
+        fan_target = s.fan_max
+        why = "Abluft-Nachlauf nach dem Entfeuchter, Raumluft trockener"
+        why += (
+            f" → Abluft {current} → {fan_target}" if fan_target != current
+            else f" → Abluft bleibt auf Maximum {current}"
+        )
     dehum_text = {True: "Entfeuchter an", False: "Entfeuchter aus", None: ""}[dehum]
     if dehum_note:
         dehum_text += f" ({dehum_note})"
@@ -345,6 +373,7 @@ def decide(r: Readings, s: Settings) -> Decision:
         "up": up,
         "hold": hold,
         "brakes": brakes,
+        "after_run": after_run,
     }
     return Decision(
         None if current is None or fan_target == current else fan_target,

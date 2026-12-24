@@ -240,7 +240,7 @@ def test_dehumidifier_pause_also_in_emergency():
     r = readings(inside_rh=80, dehumidifier_on=False, dehumidifier_seconds=120)
     d = c.decide(r, settings())
     assert d.dehumidifier_on is None
-    assert "Notfall" in d.reason and "Kompressorpause, an in 8 min" in d.reason
+    assert "Notfall" in d.reason and "Kompressorpause, an in 4 min" in d.reason
     r.dehumidifier_seconds = c.DEHUM_MIN_OFF
     assert c.decide(r, settings()).dehumidifier_on is True
 
@@ -333,3 +333,60 @@ def test_drying_floor_stops_dehumidifier_and_fan():
     d = c.decide(r, drying_settings())
     assert d.fan_speed == 2 and d.dehumidifier_on is False
     assert "zu trocken für Trocknung" in d.reason
+
+
+# --- v0.4.7: exhaust after-run, shorter compressor pause ---------------------
+
+
+def _night(**kw):
+    # tent after a dehumidifier cycle at night, room air clearly drier
+    base = dict(inside_temp=20.0, inside_rh=66.0, outside_temp=19.0, outside_rh=55.0, light_on=False,
+                inside_co2=None, outside_co2=None, fan_speed=2, dehumidifier_on=False, dehumidifier_seconds=60)
+    base.update(kw)
+    return readings(**base)
+
+
+def test_compressor_pause_is_six_minutes():
+    assert c.DEHUM_MIN_OFF == 360
+
+
+def test_after_run_jumps_to_fan_max_during_pause():
+    d = c.decide(_night(), settings(rh_max=60, fan_max=6, fan_min_night=2))
+    assert d.fan_speed == 6  # straight to the maximum, not one step
+    assert d.dehumidifier_on is None  # still in the compressor pause
+    assert "Abluft-Nachlauf" in d.reason and d.details["after_run"]
+
+
+def test_after_run_starts_when_switching_off():
+    r = _night(inside_rh=55.0, dehumidifier_on=True, dehumidifier_seconds=c.DEHUM_MIN_ON)
+    d = c.decide(r, settings(rh_max=60, fan_max=6, fan_min_night=2))
+    assert d.dehumidifier_on is False and d.fan_speed == 6
+    assert "Abluft-Nachlauf" in d.reason
+
+
+def test_after_run_holds_at_maximum():
+    d = c.decide(_night(fan_speed=6), settings(rh_max=60, fan_max=6, fan_min_night=2))
+    assert d.fan_speed is None and "bleibt auf Maximum 6" in d.reason
+
+
+def test_no_after_run_when_room_not_drier():
+    # room air holds as much water as the tent: keep the normal regulation
+    r = _night(inside_rh=55.0, outside_temp=20.0, outside_rh=55.0)
+    d = c.decide(r, settings(rh_max=60, fan_max=6, fan_min_night=2))
+    assert not d.details["after_run"] and "Abluft-Nachlauf" not in d.reason
+
+
+def test_no_after_run_when_room_values_unknown():
+    r = _night(outside_temp=None, outside_rh=None)
+    assert not c.decide(r, settings(rh_max=60, fan_max=6)).details["after_run"]
+
+
+def test_no_after_run_when_too_cold():
+    r = _night(inside_temp=16.0, outside_temp=14.0, outside_rh=50.0)
+    assert not c.decide(r, settings(rh_max=60, fan_max=6, temp_min_night=16.5)).details["after_run"]
+
+
+def test_no_after_run_after_the_pause_or_while_drying():
+    r = _night(inside_rh=55.0, dehumidifier_seconds=c.DEHUM_MIN_OFF)
+    assert not c.decide(r, settings(rh_max=60, fan_max=6)).details["after_run"]
+    assert not c.decide(_night(), settings(rh_max=62, fan_max=6, drying=True)).details["after_run"]
