@@ -74,6 +74,7 @@ DEW_EMERGENCY = 0.5  # degC: condensation is imminent
 FAN_MAX_WAIT = 600  # s the fan must run at its maximum before the dehumidifier helps (saving)
 DEHUM_MIN_ON = 900  # s a started dehumidifier keeps running
 DEHUM_MIN_OFF = 360  # s a stopped dehumidifier stays off (compressor pause)
+AFTER_RUN_SLACK = 120  # s the after-run may start later than the switch-off and still count
 BLIND_DELAY = 600  # s without inside values before emergency mode starts
 BLIND_ON = 1200  # s dehumidifier on per cycle in emergency mode
 BLIND_OFF = 1200  # s dehumidifier off per cycle in emergency mode
@@ -287,10 +288,21 @@ def decide(r: Readings, s: Settings) -> Decision:
     dehum_note = ""
     if r.dehumidifier_on is not None and s.energy_saving:
         emergency = r.inside_rh >= s.rh_max + RH_EMERGENCY or dew_emergency
+        # the after-run already had the fan at its maximum for (almost) the whole
+        # compressor pause: no need to wait another FAN_MAX_WAIT on top of it
+        after_run_done = (
+            r.dehumidifier_on is False
+            and r.dehumidifier_seconds is not None
+            and r.dehumidifier_seconds >= DEHUM_MIN_OFF
+            and r.fan_speed is not None
+            and r.fan_speed >= s.fan_max
+            and r.fan_at_max_seconds >= max(DEHUM_MIN_OFF, r.dehumidifier_seconds) - AFTER_RUN_SLACK
+        )
         fan_cannot_help = (
             not outside_drier
             or r.fan_speed is None
             or (r.fan_speed >= s.fan_max and r.fan_at_max_seconds >= FAN_MAX_WAIT)
+            or after_run_done
         )
         if emergency:
             dehum_note = (
@@ -301,7 +313,11 @@ def decide(r: Readings, s: Settings) -> Decision:
             dehum = True
         elif too_humid_rh and fan_cannot_help:
             dehum = True
-            dehum_note = "Raumluft nicht trockener" if not outside_drier else "Abluft reicht nicht"
+            dehum_note = (
+                "Raumluft nicht trockener" if not outside_drier
+                else "Nachlauf reicht nicht" if after_run_done and r.fan_at_max_seconds < FAN_MAX_WAIT
+                else "Abluft reicht nicht"
+            )
         elif r.inside_rh < s.rh_max - RH_HOLD and not dew_near:
             dehum = False
         else:

@@ -390,3 +390,25 @@ def test_no_after_run_after_the_pause_or_while_drying():
     r = _night(inside_rh=55.0, dehumidifier_seconds=c.DEHUM_MIN_OFF)
     assert not c.decide(r, settings(rh_max=60, fan_max=6)).details["after_run"]
     assert not c.decide(_night(), settings(rh_max=62, fan_max=6, drying=True)).details["after_run"]
+
+
+# --- v0.4.8: no extra fan wait after an after-run ----------------------------
+
+
+def test_dehumidifier_restarts_right_after_the_pause_when_after_run_did_not_help():
+    # off for 6 min, fan at max for 5 of them (after-run), still too humid
+    r = _night(inside_rh=64.0, fan_speed=6, dehumidifier_seconds=c.DEHUM_MIN_OFF, fan_at_max_seconds=c.DEHUM_MIN_OFF - 60)
+    d = c.decide(r, settings(rh_max=60, fan_max=6, fan_min_night=2))
+    assert d.dehumidifier_on is True and "Nachlauf reicht nicht" in d.reason
+
+
+def test_still_waits_during_the_pause():
+    r = _night(inside_rh=64.0, fan_speed=6, dehumidifier_seconds=c.DEHUM_MIN_OFF - 30, fan_at_max_seconds=c.DEHUM_MIN_OFF - 90)
+    assert c.decide(r, settings(rh_max=60, fan_max=6)).dehumidifier_on is None
+
+
+def test_fan_wait_unchanged_without_after_run():
+    # dehumidifier off for an hour, fan only recently at max: the normal 10 min wait applies
+    r = _night(inside_rh=64.0, fan_speed=6, dehumidifier_seconds=3600, fan_at_max_seconds=300)
+    d = c.decide(r, settings(rh_max=60, fan_max=6))
+    assert d.dehumidifier_on is None and "Strom sparen: erst Abluft" in d.reason
